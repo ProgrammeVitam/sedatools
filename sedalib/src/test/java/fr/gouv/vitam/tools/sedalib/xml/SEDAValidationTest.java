@@ -38,9 +38,9 @@
 package fr.gouv.vitam.tools.sedalib.xml;
 
 import fr.gouv.vitam.tools.sedalib.core.GlobalMetadata;
-import fr.gouv.vitam.tools.sedalib.core.seda.SedaVersion;
 import fr.gouv.vitam.tools.sedalib.inout.importer.DiskToArchiveTransferImporter;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -91,7 +91,7 @@ public class SEDAValidationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = SedaVersion.class, names = { "V2_1", "V2_2", "V2_3" })
+    @EnumSource(SedaVersion.class)
     public void testVitamAcceptsSigningInformationAndPersistentIdentifier(SedaVersion sedaVersion) throws Exception {
         // Vitam back ports them from 2.3 to 2.1 and 2.2
         String manifest = manifestIn(sedaVersion).replaceFirst(
@@ -103,7 +103,9 @@ public class SEDAValidationTest {
             "</Content>"
         );
 
-        assertThat(new SEDAXMLValidator().checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema(sedaVersion))).isTrue();
+        assertThat(
+            new SEDAXMLValidator().checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema(sedaVersion))
+        ).isTrue();
     }
 
     @Test
@@ -123,8 +125,7 @@ public class SEDAValidationTest {
                 validator.checkWithXSDSchema(
                     manifest,
                     SEDAXMLValidator.getSchemaFromXSDResource(
-                        SEDAValidationTest.class.getClassLoader()
-                            .getResource(SedaVersion.V2_3.getSchemaVersion().getMainXsdResource())
+                        SEDAValidationTest.class.getClassLoader().getResource(SedaVersion.V2_3.getMainXsdResource())
                     )
                 )
         ).hasMessageContaining("Extended");

@@ -37,6 +37,8 @@
  */
 package fr.gouv.vitam.tools.sedalib.metadata.namedtype;
 
+import fr.gouv.vitam.tools.sedalib.metadata.compacted.FileObject;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -46,12 +48,26 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ComplexListMetadataMapTest {
+
+    @Test
+    void shouldServeTheAnnotatedMapsByVersionRange() {
+        Map<SedaVersion, Map<String, ComplexListMetadataKind>> maps = ComplexListInterface.metadataDefinitions(
+            FileObject.class
+        );
+
+        assertSame(FileObject.METADATA_MAP_V1, maps.get(SedaVersion.V2_1));
+        assertSame(FileObject.METADATA_MAP_V2, maps.get(SedaVersion.V2_2));
+        assertSame(FileObject.METADATA_MAP_V3, maps.get(SedaVersion.V2_3));
+    }
+
 
     private static final Path CLASSES = Paths.get("target/classes");
 
