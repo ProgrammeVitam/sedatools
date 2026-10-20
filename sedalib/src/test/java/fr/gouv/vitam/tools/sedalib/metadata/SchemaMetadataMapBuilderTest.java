@@ -118,14 +118,6 @@ class SchemaMetadataMapBuilderTest {
     }
 
     @Test
-    void servesTheMapsOfTheFirstVersionWhenNoneIsSet() throws Exception {
-        // ReSIP builds an ArchiveTransfer before any version is set, as WorkTest does
-        assertThat(SchemaMetadataMapBuilder.get(Content.class, null).keySet()).isEqualTo(
-            SchemaMetadataMapBuilder.build(Content.class, SedaVersion.V2_1).keySet()
-        );
-    }
-
-    @Test
     void shouldReadTheExtendedSigningMetadataAsAListOfFreeElements() throws Exception {
         Map<String, ComplexListMetadataKind> signing = SchemaMetadataMapBuilder.build(
             SigningInformation.class,

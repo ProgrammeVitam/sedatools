@@ -37,14 +37,11 @@
  */
 package fr.gouv.vitam.tools.sedalib.xml;
 
-import fr.gouv.vitam.tools.sedalib.SedaContextExtension;
 import fr.gouv.vitam.tools.sedalib.core.GlobalMetadata;
-import fr.gouv.vitam.tools.sedalib.core.seda.SedaContext;
 import fr.gouv.vitam.tools.sedalib.core.seda.SedaVersion;
 import fr.gouv.vitam.tools.sedalib.inout.importer.DiskToArchiveTransferImporter;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -55,14 +52,12 @@ import static fr.gouv.vitam.tools.sedalib.TestUtilities.readFileToString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@ExtendWith(SedaContextExtension.class)
 public class SEDAValidationTest {
 
     @Test
     public void testSeda2_1ArchiveTransferCompliance() throws SEDALibException {
         // Given
         String sedaFilePath = "src/test/resources/xml/seda2_1ArchiveTransfer.xml"; // Modify with actual path
-        SedaContext.setVersion(SedaVersion.V2_1);
         SEDAXMLValidator validator = new SEDAXMLValidator();
         String sedaContent = readFileToString(sedaFilePath);
 
@@ -74,8 +69,8 @@ public class SEDAValidationTest {
     }
 
     private static String manifestIn(SedaVersion sedaVersion) throws Exception {
-        SedaContext.setVersion(sedaVersion);
         DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            sedaVersion,
             "src/test/resources/PacketSamples/SampleWithoutLinksModelV1",
             null
         );
@@ -108,7 +103,7 @@ public class SEDAValidationTest {
             "</Content>"
         );
 
-        assertThat(new SEDAXMLValidator().checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema())).isTrue();
+        assertThat(new SEDAXMLValidator().checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema(sedaVersion))).isTrue();
     }
 
     @Test
@@ -121,7 +116,7 @@ public class SEDAValidationTest {
         );
         SEDAXMLValidator validator = new SEDAXMLValidator();
 
-        assertThat(validator.checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema())).isTrue();
+        assertThat(validator.checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema(SedaVersion.V2_3))).isTrue();
         // the official XSD types Extended with the abstract OpenType, closed to the SEDA namespace
         assertThatThrownBy(
             () ->
