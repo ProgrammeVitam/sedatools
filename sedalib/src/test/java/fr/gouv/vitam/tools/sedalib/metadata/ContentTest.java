@@ -307,13 +307,7 @@ class ContentTest {
         c.addNewMetadata("Gps", null, -100000, "TestLatitude", "TestLongitude", null);
         c.addNewMetadata("Keyword", "TestKeywordContent", null, null);
 
-        // and add Agent in SEDA 2.1 version then
-        assertThatThrownBy(() -> c.addNewMetadata("Agent", "TestFirstName", "TestBirthName", "TestIdentifier"))
-            .isInstanceOf(SEDALibException.class)
-            .hasStackTraceContaining("Pas de constructeur de l'élément [Agent]");
-
-        // and add Agent in SEDA 2.1 version then
-        SedaContext.setVersion(SedaVersion.V2_2);
+        // and add Agent, accepted in SEDA 2.1 too: Vitam back ports it
         c.addNewMetadata("Agent", "TestFirstName", "TestBirthName", "TestIdentifier");
         String cOut = c.toString();
         String testOut =

@@ -38,13 +38,15 @@
 package fr.gouv.vitam.tools.sedalib.xml;
 
 import fr.gouv.vitam.tools.sedalib.SedaContextExtension;
+import fr.gouv.vitam.tools.sedalib.core.GlobalMetadata;
 import fr.gouv.vitam.tools.sedalib.core.seda.SedaContext;
 import fr.gouv.vitam.tools.sedalib.core.seda.SedaVersion;
-import fr.gouv.vitam.tools.sedalib.core.GlobalMetadata;
 import fr.gouv.vitam.tools.sedalib.inout.importer.DiskToArchiveTransferImporter;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -93,6 +95,22 @@ public class SEDAValidationTest {
         return baos.toString(StandardCharsets.UTF_8);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = SedaVersion.class, names = { "V2_1", "V2_2", "V2_3" })
+    public void testVitamAcceptsSigningInformationAndPersistentIdentifier(SedaVersion sedaVersion) throws Exception {
+        // Vitam back ports them from 2.3 to 2.1 and 2.2
+        String manifest = manifestIn(sedaVersion).replaceFirst(
+            "</Content>",
+            "<SigningInformation><SigningRole>SignedDocument</SigningRole>" +
+            "<Extended><ExtraField1>Val1</ExtraField1></Extended></SigningInformation>" +
+            "<PersistentIdentifier><PersistentIdentifierType>ark</PersistentIdentifierType>" +
+            "<PersistentIdentifierContent>ark:/12345/x</PersistentIdentifierContent></PersistentIdentifier>" +
+            "</Content>"
+        );
+
+        assertThat(new SEDAXMLValidator().checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema())).isTrue();
+    }
+
     @Test
     public void testSeda2_3ExtendedOfSigningInformationCompliance() throws Exception {
         // free metadata in the SEDA namespace, as ReSIP writes them
@@ -110,7 +128,8 @@ public class SEDAValidationTest {
                 validator.checkWithXSDSchema(
                     manifest,
                     SEDAXMLValidator.getSchemaFromXSDResource(
-                        SEDAValidationTest.class.getClassLoader().getResource(SedaVersion.V2_3.getSchemaVersion().getMainXsdResource())
+                        SEDAValidationTest.class.getClassLoader()
+                            .getResource(SedaVersion.V2_3.getSchemaVersion().getMainXsdResource())
                     )
                 )
         ).hasMessageContaining("Extended");
