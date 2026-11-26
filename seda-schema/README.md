@@ -58,6 +58,10 @@ Les XSD Vitam viennent de `sources/common/common-private/src/main/resources/seda
 du dépôt Vitam, fichiers `seda-vitam-*.xsd` renommés `seda-vitam-2.x-*.xsd` (seuls les `include`
 changent) :
 
+- `seda-2.1/vitam-validation/` → `vitam/seda2_1/` ;
+- `seda-2.2/vitam-validation/` → `vitam/seda2_2/` ;
+- `seda-2.3/vitam-validation/` → `vitam/seda2_3/`,
+
 toutes trois identiques à `develop` (dernière modification de ces fichiers : commit `b491585985`,
 27/09/2023).
 
@@ -112,8 +116,9 @@ Deux conséquences pratiques :
 
 - **L'inclusion ne va que dans un sens.** Un manifeste valide pour l'officiel l'est pour Vitam, plus
   permissif ; l'inverse est faux dès qu'une métadonnée Vitam apparaît. Exception en sens inverse en
-  2.2, où Vitam restreint `MessageIdentifier` de `IdentifierType` à `NonEmptyTokenType` : un
-  `MessageIdentifier` vide, valide pour le standard, est refusé par Vitam.
+  2.2 et 2.3, où Vitam type `MessageIdentifier` en `NonEmptyTokenType` au lieu d'`IdentifierType` :
+  un `MessageIdentifier` portant un attribut (`schemeID`…), valide pour le standard, est refusé par
+  Vitam.
 - **Les XSD Vitam ne sont pas des schémas XSD valides** (constaté en 2.1 et 2.2, la 2.3 reprend la
   même construction). Un `xsd:any` sans restriction de
   namespace dans un `choice` répété, à côté d'éléments nommés, viole la règle *Unique Particle
@@ -157,4 +162,6 @@ String json = new SchemaJsonExporter().toJson(schema);   // ~280 Ko avec la docu
   via `OtherCoreTechnicalMetadataAbstract`…) est lu tel quel.
 - Les profils d'unités archivistiques (RNG) ne sont pas pris en compte.
 - Un manifeste produit par Vitam ou ReSIP en 2.1 ou 2.2 ne se lit qu'avec `SedaFlavor.VITAM` : les
-  métadonnées d'extension ne sont pas déclarées dans la XSD officielle.
+  métadonnées d'extension ne sont pas déclarées dans la XSD officielle. ReSIP en écrit d'office en
+  2.1 : `TextContent` et `OriginatingSystemIdReplyTo` pour les courriels importés, en plus
+  d'`UpdateOperation`.
