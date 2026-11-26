@@ -45,10 +45,13 @@ import fr.gouv.vitam.tools.sedalib.core.ArchiveUnit;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -332,5 +335,46 @@ class ImportServiceTest {
         assertThatThrownBy(() -> importService.doImport(new CreationContext(), SedaVersion.V2_1, null, null))
             .isInstanceOf(ResipException.class)
             .hasMessageContaining("Type d'import inconnu");
+    }
+
+    @Test
+    void shouldRefuseToReimportATemporaryDirectoryWithSeveralManifests(@TempDir Path workDir) throws Exception {
+        // given
+        Path tmpDir = Files.createDirectories(workDir.resolve("Sip.zip-tmpdir"));
+        Files.writeString(tmpDir.resolve("manifest.xml"), "<ArchiveTransfer/>");
+        // the name is compared regardless of the case
+        Files.writeString(tmpDir.resolve("Copy_of_Manifest.XML"), "<ArchiveDeliveryRequestReply/>");
+
+        // when / then: no manifest is chosen arbitrarily
+        assertThatThrownBy(() -> ImportService.findManifest(tmpDir.toFile()))
+            .isInstanceOf(ResipException.class)
+            .hasMessageContaining("Plusieurs fichiers manifest potentiels");
+        assertThatThrownBy(
+            () ->
+                importService.doImport(
+                    new TmpDirImportContext(tmpDir.toString(), workDir.toString()),
+                    SedaVersion.V2_1,
+                    null,
+                    null
+                )
+        )
+            .isInstanceOf(ResipException.class)
+            .hasMessageContaining("Plusieurs fichiers manifest potentiels")
+            .hasMessageContaining(tmpDir.toString());
+    }
+
+    @Test
+    void shouldFindTheOnlyManifestFileOfADirectory(@TempDir Path dir) throws Exception {
+        // given
+        Path manifest = Files.writeString(dir.resolve("SIP_manifest.xml"), "<ArchiveTransfer/>");
+        // neither a directory nor a file which is not XML is a manifest
+        Files.createDirectories(dir.resolve("content-manifest.xml"));
+        Files.writeString(dir.resolve("manifest.txt"), "t");
+
+        // when
+        File found = ImportService.findManifest(dir.toFile());
+
+        // then
+        assertThat(found).isEqualTo(manifest.toFile());
     }
 }
