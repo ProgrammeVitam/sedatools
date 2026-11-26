@@ -138,6 +138,9 @@ class ExportServiceTest {
         Work work = workIn(sedaVersion);
         work.getExportContext().setMetadataFilterFlag(true);
         work.getExportContext().setKeptMetadataList(List.of("DescriptionLevel", "Title"));
+        // a filtered manifest preview leaves its filter on the package
+        exportService.getManifest(work, null);
+        assertThat(work.getDataObjectPackage().getExportMetadataList()).isNotNull();
 
         exportService.validate(work, null, null);
 

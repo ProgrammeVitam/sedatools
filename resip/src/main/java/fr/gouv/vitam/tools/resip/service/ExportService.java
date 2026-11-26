@@ -222,8 +222,9 @@ public class ExportService {
         ExportContext exportContext = work.getExportContext();
         DataObjectPackage dataObjectPackage = work.getDataObjectPackage();
         dataObjectPackage.setManagementMetadataXmlData(exportContext.getManagementMetadataXmlData());
-        if (filterMetadata) dataObjectPackage.setExportMetadataList(
-            exportContext.isMetadataFilterFlag() ? exportContext.getKeptMetadataList() : null
+        // always set, as the package keeps the filter of the last export otherwise
+        dataObjectPackage.setExportMetadataList(
+            filterMetadata && exportContext.isMetadataFilterFlag() ? exportContext.getKeptMetadataList() : null
         );
         ArchiveTransfer archiveTransfer = new ArchiveTransfer(dataObjectPackage.getSedaVersion());
         archiveTransfer.setDataObjectPackage(dataObjectPackage);
