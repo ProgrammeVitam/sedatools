@@ -37,6 +37,8 @@
  */
 package fr.gouv.vitam.tools.resip.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.gouv.vitam.tools.resip.data.Work;
 import fr.gouv.vitam.tools.resip.parameters.DiskImportContext;
 import fr.gouv.vitam.tools.resip.parameters.ExportContext;
@@ -50,10 +52,17 @@ import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,6 +147,25 @@ class SessionServiceTest {
     }
 
     @Test
+    void findsTheSessionsOfADirectoryAndOfItsSubdirectories(@TempDir Path dir) throws Exception {
+        Work work = sampleWork(SedaVersion.V2_1);
+        File older = dir.resolve("older.rsp").toFile();
+        File newer = dir.resolve("sample-tmpdir").resolve("newer.zip").toFile();
+        newer.getParentFile().mkdirs();
+        SessionService.save(work, older.toString());
+        SessionService.save(work, newer.toString());
+        older.setLastModified(newer.lastModified() - 10_000);
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(dir.resolve("other.zip").toFile()))) {
+            zos.putNextEntry(new ZipEntry("other.txt"));
+            zos.closeEntry();
+        }
+        dir.resolve("preferences.properties").toFile().createNewFile();
+
+        assertThat(SessionService.findSessions(dir.toString())).containsExactly(newer, older);
+        assertThat(SessionService.findSessions(dir.resolve("missing").toString())).isEmpty();
+    }
+
+    @Test
     void givesAWorkTheVersionOfItsPackage() throws Exception {
         Work work = sampleWork(SedaVersion.V2_1);
 
@@ -146,5 +174,100 @@ class SessionServiceTest {
         );
 
         assertThat(work.getVersion()).isEqualTo(SedaVersion.V2_3);
+    }
+
+    static void writeSession(Path file, String json) throws Exception {
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(file.toFile()))) {
+            zos.putNextEntry(new ZipEntry(SessionService.JSON_FILENAME));
+            zos.write(json.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+    }
+
+    // keeps the first half of a file, as an interrupted copy or save does
+    static void truncate(Path file) throws Exception {
+        byte[] content = Files.readAllBytes(file);
+        Files.write(file, Arrays.copyOf(content, content.length / 2));
+    }
+
+    @Test
+    void shouldReadTheVersionAndAllTheOnDiskPathsOfASession(@TempDir Path dir) throws Exception {
+        // given
+        String file = dir.resolve("session.rsp").toString();
+        Work work = sampleWork(SedaVersion.V2_2);
+        SessionService.save(work, file);
+        List<String> expectedPaths = new ArrayList<>();
+        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(file))) {
+            zis.getNextEntry();
+            for (JsonNode path : new ObjectMapper().readTree(zis).findValues("onDiskPath")) if (
+                path.isTextual()
+            ) expectedPaths.add(path.asText());
+        }
+
+        // when
+        SessionService.SessionContent content = SessionService.readContent(file);
+
+        // then
+        assertThat(content.sedaVersion()).isEqualTo(SedaVersion.V2_2);
+        List<String> allPaths = new ArrayList<>(content.binaryOnDiskPaths());
+        allPaths.addAll(content.otherOnDiskPaths());
+        assertThat(allPaths).isNotEmpty().containsExactlyInAnyOrderElementsOf(expectedPaths);
+        // a disk import gives a path to its ArchiveUnits and DataObjectGroups too
+        assertThat(content.binaryOnDiskPaths()).hasSize(
+            work.getDataObjectPackage().getBdoInDataObjectPackageIdMap().size()
+        );
+        assertThat(content.otherOnDiskPaths()).isNotEmpty();
+    }
+
+    @Test
+    void shouldReadTheLegacyVersionOfASessionWithoutVersion(@TempDir Path dir) throws Exception {
+        // given
+        Path file = dir.resolve("legacy.rsp");
+        writeSession(file, "{\"dataObjectPackage\":{\"ghostRootAu\":{\"onDiskPath\":\"/root\"}},\"version\":null}");
+
+        // when
+        SessionService.SessionContent content = SessionService.readContent(file.toString());
+
+        // then
+        assertThat(content.sedaVersion()).isEqualTo(SessionService.LEGACY_SEDA_VERSION);
+        assertThat(content.binaryOnDiskPaths()).isEmpty();
+        assertThat(content.otherOnDiskPaths()).containsExactly("/root");
+    }
+
+    @Test
+    void shouldTellTheOnDiskPathsOfTheBinaryDataObjectsFromTheOtherOnes(@TempDir Path dir) throws Exception {
+        // given
+        Path file = dir.resolve("session.rsp");
+        writeSession(
+            file,
+            "{\"exportContext\":{\"onDiskPath\":\"/context\",\"version\":\"other\"}," +
+            "\"dataObjectPackage\":{\"sedaVersion\":\"2.3\",\"dataObjectGroupList\":[" +
+            "{\"binaryDataObjectList\":[{\"metadataList\":[],\"onDiskPath\":\"/bdo1\"},{\"onDiskPath\":\"/bdo2\"}]," +
+            "\"physicalDataObjectList\":[{\"onDiskPath\":null}],\"onDiskPath\":\"/dog\"}]," +
+            "\"ArchiveUnitList\":[{\"onDiskPath\":\"/au\"}],\"ghostRootAu\":{\"onDiskPath\":\"/ghost\"}}," +
+            "\"version\":\"V2_3\"}"
+        );
+
+        // when
+        SessionService.SessionContent content = SessionService.readContent(file.toString());
+
+        // then
+        assertThat(content.sedaVersion()).isEqualTo(SedaVersion.V2_3);
+        assertThat(content.binaryOnDiskPaths()).containsExactly("/bdo1", "/bdo2");
+        assertThat(content.otherOnDiskPaths()).containsExactly("/context", "/dog", "/au", "/ghost");
+    }
+
+    @Test
+    void shouldRefuseToReadATruncatedSession(@TempDir Path dir) throws Exception {
+        // given
+        Path file = dir.resolve("truncated.rsp");
+        SessionService.save(sampleWork(SedaVersion.V2_1), file.toString());
+        truncate(file);
+
+        // when / then
+        assertThat(SessionService.isSession(file.toFile())).isTrue();
+        assertThatThrownBy(() -> SessionService.readContent(file.toString()))
+            .isInstanceOf(ResipException.class)
+            .hasMessageContaining("ne permet pas de retrouver une session Resip");
     }
 }

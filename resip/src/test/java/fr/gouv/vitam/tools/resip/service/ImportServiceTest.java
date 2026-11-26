@@ -45,10 +45,13 @@ import fr.gouv.vitam.tools.sedalib.core.ArchiveUnit;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -114,6 +117,99 @@ class ImportServiceTest {
         assertThat(result.getDataObjectPackage().getSedaVersion()).isEqualTo(SedaVersion.V2_1);
         assertThat(result.getDataObjectPackage().getAuInDataObjectPackageIdMap()).isNotEmpty();
         assertThat(resolvedSubDirs).containsExactly("TestDIP.zip-tmpdir");
+    }
+
+    @Test
+    void reimportsTheTemporaryDirectoryOfASipInTheVersionOfItsManifest() throws Exception {
+        String sip = SEDALIB_SAMPLES + "TestSip.zip";
+        ImportResult imported = importService.doImport(
+            new SIPImportContext(sip, WORK_DIR),
+            SedaVersion.V2_1,
+            null,
+            null
+        );
+        String tmpDir = new File(WORK_DIR, "TestSip.zip-tmpdir").toString();
+
+        ImportResult result = importService.doImport(
+            new TmpDirImportContext(tmpDir, WORK_DIR),
+            SedaVersion.V2_3,
+            null,
+            null
+        );
+
+        assertThat(result.getDataObjectPackage().getSedaVersion()).isEqualTo(SedaVersion.V2_1);
+        assertThat(result.getGlobalMetadata()).isNotNull();
+        assertThat(result.getDataObjectPackage().getAuInDataObjectPackageIdMap()).hasSameSizeAs(
+            imported.getDataObjectPackage().getAuInDataObjectPackageIdMap()
+        );
+        assertThat(result.getDataObjectPackage().getBdoInDataObjectPackageIdMap().values()).allSatisfy(
+            bdo -> assertThat(bdo.getOnDiskPath()).exists()
+        );
+        // nothing is extracted again
+        assertThat(resolvedSubDirs).containsExactly("TestSip.zip-tmpdir");
+    }
+
+    @Test
+    void reimportsTheTemporaryDirectoryOfADip() throws Exception {
+        String dip = SEDALIB_SAMPLES + "TestDIP.zip";
+        ImportResult imported = importService.doImport(
+            new DIPImportContext(dip, WORK_DIR),
+            SedaVersion.V2_1,
+            null,
+            null
+        );
+        String tmpDir = new File(WORK_DIR, "TestDIP.zip-tmpdir").toString();
+
+        ImportResult result = importService.doImport(
+            new TmpDirImportContext(tmpDir, WORK_DIR),
+            SedaVersion.V2_1,
+            null,
+            null
+        );
+
+        assertThat(result.getDataObjectPackage().getAuInDataObjectPackageIdMap()).hasSameSizeAs(
+            imported.getDataObjectPackage().getAuInDataObjectPackageIdMap()
+        );
+        assertThat(result.getSummary()).contains("DIP");
+    }
+
+    @Test
+    void reimportsTheTemporaryDirectoryOfACompressedFileAsADirectory() throws Exception {
+        String zip = "../sedalib/src/test/resources/zip/TestImport.zip";
+        ImportResult imported = importService.doImport(
+            new ZipImportContext(List.of(), zip, WORK_DIR),
+            SedaVersion.V2_2,
+            null,
+            null
+        );
+        String tmpDir = new File(WORK_DIR, "TestImport.zip-tmpdir").toString();
+
+        ImportResult result = importService.doImport(
+            new TmpDirImportContext(tmpDir, WORK_DIR),
+            SedaVersion.V2_2,
+            null,
+            null
+        );
+
+        assertThat(result.getDataObjectPackage().getSedaVersion()).isEqualTo(SedaVersion.V2_2);
+        assertThat(result.getDataObjectPackage().getAuInDataObjectPackageIdMap()).hasSameSizeAs(
+            imported.getDataObjectPackage().getAuInDataObjectPackageIdMap()
+        );
+    }
+
+    @Test
+    void refusesAMissingTemporaryDirectory() {
+        assertThatThrownBy(
+            () ->
+                importService.doImport(
+                    new TmpDirImportContext(WORK_DIR + "/missing-tmpdir", WORK_DIR),
+                    SedaVersion.V2_1,
+                    null,
+                    null
+                )
+        )
+            .isInstanceOf(ResipException.class)
+            .hasMessageContaining("n'existe pas");
     }
 
     @Test
@@ -239,5 +335,46 @@ class ImportServiceTest {
         assertThatThrownBy(() -> importService.doImport(new CreationContext(), SedaVersion.V2_1, null, null))
             .isInstanceOf(ResipException.class)
             .hasMessageContaining("Type d'import inconnu");
+    }
+
+    @Test
+    void shouldRefuseToReimportATemporaryDirectoryWithSeveralManifests(@TempDir Path workDir) throws Exception {
+        // given
+        Path tmpDir = Files.createDirectories(workDir.resolve("Sip.zip-tmpdir"));
+        Files.writeString(tmpDir.resolve("manifest.xml"), "<ArchiveTransfer/>");
+        // the name is compared regardless of the case
+        Files.writeString(tmpDir.resolve("Copy_of_Manifest.XML"), "<ArchiveDeliveryRequestReply/>");
+
+        // when / then: no manifest is chosen arbitrarily
+        assertThatThrownBy(() -> ImportService.findManifest(tmpDir.toFile()))
+            .isInstanceOf(ResipException.class)
+            .hasMessageContaining("Plusieurs fichiers manifest potentiels");
+        assertThatThrownBy(
+            () ->
+                importService.doImport(
+                    new TmpDirImportContext(tmpDir.toString(), workDir.toString()),
+                    SedaVersion.V2_1,
+                    null,
+                    null
+                )
+        )
+            .isInstanceOf(ResipException.class)
+            .hasMessageContaining("Plusieurs fichiers manifest potentiels")
+            .hasMessageContaining(tmpDir.toString());
+    }
+
+    @Test
+    void shouldFindTheOnlyManifestFileOfADirectory(@TempDir Path dir) throws Exception {
+        // given
+        Path manifest = Files.writeString(dir.resolve("SIP_manifest.xml"), "<ArchiveTransfer/>");
+        // neither a directory nor a file which is not XML is a manifest
+        Files.createDirectories(dir.resolve("content-manifest.xml"));
+        Files.writeString(dir.resolve("manifest.txt"), "t");
+
+        // when
+        File found = ImportService.findManifest(dir.toFile());
+
+        // then
+        assertThat(found).isEqualTo(manifest.toFile());
     }
 }

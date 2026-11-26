@@ -37,6 +37,9 @@
  */
 package fr.gouv.vitam.tools.resip.service;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonStreamContext;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -55,9 +58,14 @@ import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageDeserializer;
 import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageSerializer;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedList;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -164,6 +172,118 @@ public final class SessionService {
                 pdo.setDataObjectGroup(dog);
             }
         }
+    }
+
+    private static final String ON_DISK_PATH = "onDiskPath";
+    // the SEDA version of the work, a field of the root
+    private static final String VERSION = "version";
+    // the json fields leading to the path of a BinaryDataObject file, arrays skipped (see DataObjectPackageSerializer)
+    private static final List<String> BINARY_DATA_OBJECT_PATH = List.of(
+        "dataObjectPackage",
+        "dataObjectGroupList",
+        "binaryDataObjectList",
+        ON_DISK_PATH
+    );
+
+    /**
+     * What the management of the sessions needs of a session file, read without loading it.
+     *
+     * @param sedaVersion       the SEDA version of the session, {@link #LEGACY_SEDA_VERSION} for an
+     *                          old one
+     * @param binaryOnDiskPaths the paths of the files of its BinaryDataObjects, the binaries it needs
+     * @param otherOnDiskPaths  the other paths it holds, such as the ones of the directories and
+     *                          files the ArchiveUnits and DataObjectGroups of a disk import come from
+     */
+    public record SessionContent(
+        SedaVersion sedaVersion,
+        List<String> binaryOnDiskPaths,
+        List<String> otherOnDiskPaths
+    ) {}
+
+    /**
+     * Reads the SEDA version and the paths of the files a session uses, all the "onDiskPath" values
+     * of its json, the ones of the BinaryDataObjects apart, in a single streaming pass which doesn't
+     * load the work, nor its json tree.
+     *
+     * @param file the session file
+     * @return the content
+     * @throws ResipException if the file is not a readable session
+     */
+    public static SessionContent readContent(String file) throws ResipException {
+        SedaVersion sedaVersion = null;
+        List<String> binaryOnDiskPaths = new ArrayList<>();
+        List<String> otherOnDiskPaths = new ArrayList<>();
+        try (
+            ZipInputStream zis = new ZipInputStream(new FileInputStream(file));
+            JsonParser parser = new ObjectMapper().createParser(openJson(zis, file))
+        ) {
+            JsonToken token;
+            while ((token = parser.nextToken()) != null) {
+                // the name of a value in an array is null
+                if (token != JsonToken.VALUE_STRING) continue;
+                String name = parser.currentName();
+                if (ON_DISK_PATH.equals(name)) {
+                    if (fieldPath(parser.getParsingContext()).equals(BINARY_DATA_OBJECT_PATH)) binaryOnDiskPaths.add(
+                        parser.getText()
+                    );
+                    else otherOnDiskPaths.add(parser.getText());
+                } else if (
+                    VERSION.equals(name) && fieldPath(parser.getParsingContext()).equals(List.of(VERSION))
+                ) sedaVersion = parser.readValueAs(SedaVersion.class);
+            }
+        } catch (IOException e) {
+            throw unreadable(file, e);
+        }
+        return new SessionContent(
+            sedaVersion == null ? LEGACY_SEDA_VERSION : sedaVersion,
+            binaryOnDiskPaths,
+            otherOnDiskPaths
+        );
+    }
+
+    // the names of the fields leading from the root of the json to the current value, arrays skipped
+    private static List<String> fieldPath(JsonStreamContext context) {
+        LinkedList<String> path = new LinkedList<>();
+        for (JsonStreamContext c = context; (c != null) && !c.inRoot(); c = c.getParent()) if (
+            c.inObject()
+        ) path.addFirst(c.getCurrentName());
+        return path;
+    }
+
+    /**
+     * Tells if a file is a session file, a zip whose first entry is the json of a work.
+     *
+     * @param file the file
+     * @return true if the file is a session file
+     */
+    public static boolean isSession(File file) {
+        if (!file.isFile()) return false;
+        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(file))) {
+            ZipEntry ze = zis.getNextEntry();
+            return (ze != null) && ze.getName().equals(JSON_FILENAME);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Finds the session files of a directory and of its direct subdirectories, such as the
+     * temporary directories of the work directory.
+     *
+     * @param dir the directory
+     * @return the session files, the most recently modified first
+     */
+    public static List<File> findSessions(String dir) {
+        List<File> sessions = new ArrayList<>();
+        File[] files = new File(dir).listFiles();
+        if (files != null) for (File f : files) {
+            if (f.isDirectory()) {
+                File[] children = f.listFiles();
+                if (children != null) for (File child : children) if (isSession(child)) sessions.add(child);
+            } else if (isSession(f)) sessions.add(f);
+        }
+        sessions.sort(Comparator.comparingLong(File::lastModified).reversed());
+        return sessions;
     }
 
     /**
