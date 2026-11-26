@@ -37,9 +37,11 @@
  */
 package fr.gouv.vitam.tools.sedalib.core.json;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import fr.gouv.vitam.tools.sedalib.UseTestFiles;
 import fr.gouv.vitam.tools.sedalib.core.ArchiveTransfer;
 import fr.gouv.vitam.tools.sedalib.core.DataObjectGroup;
@@ -131,6 +133,56 @@ class ArchiveTransferSerDeserializerTest implements UseTestFiles {
             .getLogBook();
         assertThat(rereadLogBook.getSedaVersion()).isEqualTo(SedaVersion.V2_2);
         assertThat(rereadLogBook.toString()).isEqualTo(logBook.toString());
+    }
+
+    private static ObjectMapper sedalibMapper() {
+        ObjectMapper mapper = new ObjectMapper();
+        SimpleModule module = new SimpleModule();
+        module.addSerializer(DataObjectPackage.class, new DataObjectPackageSerializer());
+        module.addDeserializer(DataObjectPackage.class, new DataObjectPackageDeserializer());
+        mapper.registerModule(module);
+        return mapper;
+    }
+
+    private static JsonNode serializedSample(ObjectMapper mapper) throws Exception {
+        DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            SedaVersion.V2_2,
+            "src/test/resources/PacketSamples" + "/SampleWithoutLinksModelV1",
+            null
+        );
+        di.doImport();
+        return mapper.readTree(mapper.writeValueAsString(di.getArchiveTransfer()));
+    }
+
+    @Test
+    void shouldRefuseASedaVersionGivenAfterThePackageContent() throws Exception {
+        // Given a package whose version comes last, as a tool other than sedalib may write it
+        ObjectMapper mapper = sedalibMapper();
+        JsonNode archiveTransfer = serializedSample(mapper);
+        ObjectNode dataObjectPackage = (ObjectNode) archiveTransfer.get("dataObjectPackage");
+        JsonNode version = dataObjectPackage.remove(DataObjectPackageDeserializer.SEDA_VERSION_FIELD);
+        dataObjectPackage.set(DataObjectPackageDeserializer.SEDA_VERSION_FIELD, version);
+
+        // When / Then
+        assertThatThrownBy(() -> mapper.treeToValue(archiveTransfer, ArchiveTransfer.class)).hasMessageContaining(
+            "doit précéder"
+        );
+    }
+
+    @Test
+    void shouldRefuseAnUnknownSedaVersion() throws Exception {
+        // Given
+        ObjectMapper mapper = sedalibMapper();
+        JsonNode archiveTransfer = serializedSample(mapper);
+        ((ObjectNode) archiveTransfer.get("dataObjectPackage")).put(
+                DataObjectPackageDeserializer.SEDA_VERSION_FIELD,
+                "9.9"
+            );
+
+        // When / Then
+        assertThatThrownBy(() -> mapper.treeToValue(archiveTransfer, ArchiveTransfer.class)).hasMessageContaining(
+            "Version SEDA [9.9] inconnue"
+        );
     }
 
     @Test

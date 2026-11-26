@@ -102,9 +102,11 @@ public class DataObjectPackageDeserializer extends StdDeserializer<DataObjectPac
                 String fieldname = parser.getCurrentName();
                 parser.nextToken();
                 if (SEDA_VERSION_FIELD.equals(fieldname)) {
-                    if (dataObjectPackage == null) dataObjectPackage = new DataObjectPackage(
-                        SedaVersion.from(parser.getText())
+                    // the content is read in the version, which can't be learnt once it is read
+                    if (dataObjectPackage != null) throw new SEDALibJsonProcessingException(
+                        "Erreur dans la deserialisation du DataObjectPackage\n->La version SEDA doit précéder son contenu"
                     );
+                    dataObjectPackage = new DataObjectPackage(sedaVersionOf(parser.getText()));
                     continue;
                 }
                 if (dataObjectPackage == null) dataObjectPackage = new DataObjectPackage(
@@ -164,11 +166,21 @@ public class DataObjectPackageDeserializer extends StdDeserializer<DataObjectPac
         );
     }
 
+    private static SedaVersion sedaVersionOf(String label) throws SEDALibJsonProcessingException {
+        try {
+            return SedaVersion.from(label);
+        } catch (IllegalArgumentException e) {
+            throw new SEDALibJsonProcessingException(
+                "Erreur dans la deserialisation du DataObjectPackage\n->Version SEDA [" + label + "] inconnue"
+            );
+        }
+    }
+
     private static SedaVersion savedWithoutVersion(DeserializationContext deserializer)
         throws SEDALibJsonProcessingException {
         Object version = deserializer.getAttribute(SEDA_VERSION_ATTRIBUTE);
         if (version == null) throw new SEDALibJsonProcessingException(
-            "Erreur dans la deserialisation du DataObjectPackage\n->Version SEDA absente"
+            "Erreur dans la deserialisation du DataObjectPackage\n->Version SEDA absente, ou placée après le contenu qu'elle doit précéder"
         );
         return (SedaVersion) version;
     }

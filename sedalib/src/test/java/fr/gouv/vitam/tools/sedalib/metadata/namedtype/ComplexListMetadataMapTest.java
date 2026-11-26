@@ -68,7 +68,6 @@ class ComplexListMetadataMapTest {
         assertSame(FileObject.METADATA_MAP_V3, maps.get(SedaVersion.V2_3));
     }
 
-
     private static final Path CLASSES = Paths.get("target/classes");
 
     // the sedalib classes holding a map still written by hand
