@@ -37,6 +37,7 @@
  */
 package fr.gouv.vitam.tools.resip.service;
 
+import fr.gouv.vitam.tools.mailextractlib.utils.MailExtractProgressLogger;
 import fr.gouv.vitam.tools.resip.data.Work;
 import fr.gouv.vitam.tools.resip.parameters.DiskImportContext;
 import fr.gouv.vitam.tools.resip.parameters.Preferences;
@@ -44,10 +45,12 @@ import fr.gouv.vitam.tools.sedalib.core.ArchiveUnit;
 import fr.gouv.vitam.tools.sedalib.core.BinaryDataObject;
 import fr.gouv.vitam.tools.sedalib.core.DataObjectGroup;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
+import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -129,5 +132,87 @@ class AddServiceTest {
         assertThat(work.getDataObjectPackage().getBdoInDataObjectPackageIdMap()).doesNotContainValue(zip);
         assertThat(archiveUnit.getContent().getSimpleMetadata("DescriptionLevel")).isEqualTo("RecordGrp");
         assertThat(work.getDataObjectPackage().getSedaVersion()).isEqualTo(SedaVersion.V2_3);
+    }
+
+    // an add service extracting in a clean directory, whatever the work directory of the preferences
+    private AddService mailAddService(String extractionDir) throws Exception {
+        FileUtils.deleteDirectory(new File(extractionDir));
+        return new AddService(Preferences.getInstance(), (workDir, subDir) -> {
+            resolvedSubDirs.add(subDir);
+            return extractionDir + File.separator + subDir;
+        });
+    }
+
+    private static List<ArchiveUnit> extractMailsInPlace(
+        AddService service,
+        Work work,
+        ArchiveUnit archiveUnit,
+        BinaryDataObject container,
+        MailExtractProgressLogger mepl
+    ) throws Exception {
+        MailTestSupport.setGraphicAppStandIn();
+        try {
+            ImportResult imported = service.extractMails(container, null, mepl);
+            assertThat(imported.getSummary()).contains("extraction depuis un conteneur courriel");
+            return service.replaceByExpansion(work, archiveUnit, container, imported.getDataObjectPackage(), null);
+        } finally {
+            MailTestSupport.removeGraphicAppStandIn();
+        }
+    }
+
+    @Test
+    void shouldExtractEveryMessageOfAnMboxInPlaceOfIt() throws Exception {
+        // given a work of an mbox, known as such
+        AddService service = mailAddService("target/tmpJunit/AddServiceMbox");
+        MailExtractProgressLogger mepl = MailTestSupport.initMailExtraction();
+        Work work = service.importNewWork(List.of(MailTestSupport.SENT_MBOX), SedaVersion.V2_1, null);
+        ArchiveUnit archiveUnit = roots(work).get(0);
+        DataObjectGroup dog = (DataObjectGroup) archiveUnit.getDataObjectRefList().getDataObjectList().get(0);
+        BinaryDataObject mbox = dog.getBinaryDataObjectList().get(0);
+        // DROID identifies this mbox, beginning by a message, as a single message (fmt/950)
+        mbox.getMetadataFormatIdentification().addNewMetadata("FormatId", "fmt/720");
+
+        // when
+        List<ArchiveUnit> added = extractMailsInPlace(service, work, archiveUnit, mbox, mepl);
+
+        // then each message is an ArchiveUnit under the one of the mbox, which becomes a RecordGrp
+        assertThat(MailTestSupport.messageTitles(added)).containsExactlyInAnyOrderElementsOf(
+            MailTestSupport.SENT_MBOX_MESSAGES
+        );
+        assertThat(archiveUnit.getChildrenAuList().getArchiveUnitList()).containsAll(added);
+        assertThat(work.getDataObjectPackage().getBdoInDataObjectPackageIdMap()).doesNotContainValue(mbox);
+        assertThat(archiveUnit.getContent().getSimpleMetadata("DescriptionLevel")).isEqualTo("RecordGrp");
+        assertThat(resolvedSubDirs).containsExactly(AddService.tmpSubDirOf(mbox));
+    }
+
+    @Test
+    void shouldExtractTheMessageOfAnEmlFileAsDroidIdentifiesIt() throws Exception {
+        // given a work of a message, with its attached message
+        AddService service = mailAddService("target/tmpJunit/AddServiceEml");
+        MailExtractProgressLogger mepl = MailTestSupport.initMailExtraction();
+        Work work = service.importNewWork(
+            List.of(Paths.get("../mailextractlib/src/test/resources/eml/Test message 2.eml")),
+            SedaVersion.V2_2,
+            null
+        );
+        ArchiveUnit archiveUnit = roots(work).get(0);
+        DataObjectGroup dog = (DataObjectGroup) archiveUnit.getDataObjectRefList().getDataObjectList().get(0);
+        BinaryDataObject eml = dog.getBinaryDataObjectList().get(0);
+
+        // when
+        List<ArchiveUnit> added = extractMailsInPlace(service, work, archiveUnit, eml, mepl);
+
+        // then the message is an ArchiveUnit, with its attached message under it
+        assertThat(MailTestSupport.messageTitles(added)).containsExactly("Test message 2");
+        ArchiveUnit message = added
+            .stream()
+            .filter(au -> MailTestSupport.title(au).equals("Test message 2"))
+            .findFirst()
+            .orElseThrow();
+        assertThat(MailTestSupport.messageTitles(message.getChildrenAuList().getArchiveUnitList())).containsExactly(
+            "Test message 1"
+        );
+        assertThat(work.getDataObjectPackage().getSedaVersion()).isEqualTo(SedaVersion.V2_2);
+        assertThat(archiveUnit.getContent().getSimpleMetadata("DescriptionLevel")).isEqualTo("RecordGrp");
     }
 }

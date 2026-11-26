@@ -37,10 +37,13 @@
  */
 package fr.gouv.vitam.tools.resip.service;
 
+import fr.gouv.vitam.tools.mailextractlib.utils.MailExtractProgressLogger;
 import fr.gouv.vitam.tools.resip.data.Work;
 import fr.gouv.vitam.tools.resip.parameters.*;
 import fr.gouv.vitam.tools.resip.utils.ResipException;
+import fr.gouv.vitam.tools.sedalib.core.ArchiveUnit;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
+import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -190,6 +193,51 @@ class ImportServiceTest {
         )
             .isInstanceOf(ResipException.class)
             .hasMessage("Opération annulée");
+    }
+
+    @Test
+    void shouldImportTheMessagesOfAMailContainerAsArchiveUnits() throws Exception {
+        // given an mbox, extracted in a clean work directory, and the graphic application MailImporter reads
+        String workDir = "target/tmpJunit/ImportServiceMail";
+        FileUtils.deleteDirectory(new File(workDir));
+        MailExtractProgressLogger mepl = MailTestSupport.initMailExtraction();
+        MailImportContext context = new MailImportContext(
+            false,
+            true,
+            false,
+            false,
+            false,
+            "mbox",
+            "windows-1252",
+            MailTestSupport.SENT_MBOX.toString(),
+            workDir
+        );
+        MailTestSupport.setGraphicAppStandIn();
+        ImportResult result;
+        try {
+            // when
+            result = importService.doImport(context, SedaVersion.V2_2, null, mepl);
+        } finally {
+            MailTestSupport.removeGraphicAppStandIn();
+        }
+
+        // then the container is a RecordGrp of an ArchiveUnit by message
+        List<ArchiveUnit> roots = result
+            .getDataObjectPackage()
+            .getGhostRootAu()
+            .getChildrenAuList()
+            .getArchiveUnitList();
+        assertThat(roots).hasSize(1);
+        ArchiveUnit container = roots.get(0);
+        assertThat(container.getContent().getSimpleMetadata("DescriptionLevel")).isEqualTo("RecordGrp");
+        assertThat(MailTestSupport.title(container)).contains("Sent.mbox");
+        assertThat(
+            MailTestSupport.messageTitles(container.getChildrenAuList().getArchiveUnitList())
+        ).containsExactlyInAnyOrderElementsOf(MailTestSupport.SENT_MBOX_MESSAGES);
+        assertThat(result.getDataObjectPackage().getSedaVersion()).isEqualTo(SedaVersion.V2_2);
+        assertThat(result.getSummary()).contains("extraction depuis un conteneur courriel");
+        assertThat(resolvedSubDirs).containsExactly("Sent.mbox-tmpdir");
+        assertThat(new File(workDir, "Sent.mbox-tmpdir")).isDirectory();
     }
 
     @Test
