@@ -420,6 +420,45 @@ class WorkDirServiceTest {
         assertThat(binary).exists();
     }
 
+    @Test
+    void shouldDescribeAnUnreadableSessionWithAnErrorWithoutFailingTheOthers(@TempDir Path workDir) throws Exception {
+        // given
+        Path tmpDir = Files.createDirectories(workDir.resolve("Sip.zip-tmpdir"));
+        Path binary = Files.writeString(tmpDir.resolve("binary.txt"), "b");
+        Path readable = workDir.resolve("readable.zip");
+        writeSessionUsing(readable, binary.toString());
+        // an interrupted copy, saved in the temporary directory
+        Path unreadable = tmpDir.resolve("unreadable.zip");
+        Files.copy(readable, unreadable);
+        SessionServiceTest.truncate(unreadable);
+
+        // when
+        List<SessionInfo> infos = WorkDirService.describeSessions(workDir.toString());
+
+        // then
+        assertThat(infos)
+            .extracting(SessionInfo::getFile)
+            .containsExactlyInAnyOrder(readable.toFile(), unreadable.toFile());
+        SessionInfo unreadableInfo = infos
+            .stream()
+            .filter(i -> i.getFile().equals(unreadable.toFile()))
+            .findFirst()
+            .orElseThrow();
+        assertThat(unreadableInfo.getSedaVersion()).isNull();
+        assertThat(unreadableInfo.getError()).contains("ne permet pas de retrouver une session Resip");
+        assertThat(unreadableInfo.getMissingBinaryCount()).isZero();
+        // only the temporary directory it is saved in is known
+        assertThat(unreadableInfo.getUsedTmpDirs()).containsExactly(tmpDir.toFile());
+        SessionInfo readableInfo = infos
+            .stream()
+            .filter(i -> i.getFile().equals(readable.toFile()))
+            .findFirst()
+            .orElseThrow();
+        assertThat(readableInfo.getSedaVersion()).isEqualTo(SedaVersion.V2_2);
+        assertThat(readableInfo.getError()).isNull();
+        assertThat(readableInfo.getUsedTmpDirs()).containsExactly(tmpDir.toFile());
+    }
+
     private static String json(String value) throws Exception {
         return new ObjectMapper().writeValueAsString(value);
     }
