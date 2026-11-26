@@ -185,8 +185,20 @@ public final class WorkDirService {
     }
 
     /**
+     * What a deletion of sessions did.
+     *
+     * @param deletedTmpDirs     the deleted temporary directories
+     * @param unreadableSessions the unreadable sessions of the work directory, kept, which prevented
+     *                           the deletion of any temporary directory, as the ones they use are
+     *                           unknown
+     */
+    public record SessionsDeletion(List<File> deletedTmpDirs, List<File> unreadableSessions) {}
+
+    /**
      * Deletes sessions of the work directory and, if asked, the temporary directories only they use:
-     * the ones no other session of the work directory and no path in use needs.
+     * the ones no other session of the work directory and no path in use needs. When another session
+     * of the work directory can't be read, the temporary directories it uses are unknown and none is
+     * deleted. The sessions saved out of the work directory are not known.
      *
      * @param workDir     the work directory
      * @param sessions    the session files to delete
@@ -194,11 +206,11 @@ public final class WorkDirService {
      * @param pathsInUse  the paths of the files used elsewhere, such as the ones of the opened work,
      *                    whose temporary directories are kept
      * @param spl         the progress logger, or null
-     * @return the deleted temporary directories
+     * @return what the deletion did
      * @throws ResipException       if a session file can't be deleted
      * @throws InterruptedException if the deletion is interrupted
      */
-    public static List<File> deleteSessions(
+    public static SessionsDeletion deleteSessions(
         String workDir,
         List<File> sessions,
         boolean withTmpDirs,
@@ -210,9 +222,14 @@ public final class WorkDirService {
         for (File session : sessions) deletedSessions.add(session.getAbsoluteFile());
         Set<File> candidates = new TreeSet<>();
         Set<File> kept = new HashSet<>();
+        List<File> unreadableSessions = new ArrayList<>();
         for (SessionInfo info : describeSessions(workDir)) {
             if (deletedSessions.contains(info.getFile().getAbsoluteFile())) candidates.addAll(info.getUsedTmpDirs());
-            else kept.addAll(info.getUsedTmpDirs());
+            else {
+                kept.addAll(info.getUsedTmpDirs());
+                // an unreadable session deleted too needs nothing anymore
+                if (info.getError() != null) unreadableSessions.add(info.getFile());
+            }
         }
         for (String path : pathsInUse) addTmpDirOf(normalized(path), workDirPath, kept);
 
@@ -225,7 +242,18 @@ public final class WorkDirService {
             doProgressLog(spl, STEP, "Session supprimée: " + session, null);
         }
         List<File> deletedTmpDirs = new ArrayList<>();
-        if (withTmpDirs) for (File tmpDir : candidates) {
+        if (!withTmpDirs) return new SessionsDeletion(deletedTmpDirs, List.of());
+        if (!unreadableSessions.isEmpty()) {
+            doProgressLog(
+                spl,
+                STEP,
+                "Aucun répertoire temporaire supprimé, des sessions illisibles peuvent les utiliser: " +
+                unreadableSessions,
+                null
+            );
+            return new SessionsDeletion(deletedTmpDirs, unreadableSessions);
+        }
+        for (File tmpDir : candidates) {
             if (kept.contains(tmpDir) || !tmpDir.isDirectory()) continue;
             deleteRecursively(tmpDir, spl);
             if (tmpDir.exists()) {
@@ -235,7 +263,7 @@ public final class WorkDirService {
             doProgressLog(spl, STEP, "Répertoire temporaire supprimé: " + tmpDir, null);
             deletedTmpDirs.add(tmpDir);
         }
-        return deletedTmpDirs;
+        return new SessionsDeletion(deletedTmpDirs, unreadableSessions);
     }
 
     private static Path normalized(String path) {

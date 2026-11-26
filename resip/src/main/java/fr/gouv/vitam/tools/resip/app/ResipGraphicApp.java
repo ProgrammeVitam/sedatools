@@ -1181,8 +1181,14 @@ public class ResipGraphicApp implements ActionListener, Runnable {
 
     private static final int MAX_LISTED_ITEMS = 10;
 
-    // lists at most MAX_LISTED_ITEMS lines, the end of a long list is only counted
-    private static String listedItems(List<String> items) {
+    /**
+     * Lists items for a message, at most MAX_LISTED_ITEMS lines, the end of a long list is only
+     * counted.
+     *
+     * @param items the items
+     * @return the list, one "  - item" line per item
+     */
+    public static String listedItems(List<String> items) {
         StringBuilder result = new StringBuilder();
         for (String item : items.subList(0, Math.min(items.size(), MAX_LISTED_ITEMS))) result
             .append("  - ")

@@ -168,25 +168,35 @@ class WorkDirServiceTest {
         String sipFile = SessionService.readContent(sipA.toString()).onDiskPaths().get(0);
 
         // another session uses it
-        assertThat(WorkDirService.deleteSessions(workDir.toString(), List.of(sipA), true, List.of(), null)).isEmpty();
+        assertThat(
+            WorkDirService.deleteSessions(workDir.toString(), List.of(sipA), true, List.of(), null).deletedTmpDirs()
+        ).isEmpty();
         assertThat(sipA).doesNotExist();
         assertThat(sipTmpDir).isDirectory();
 
         // without the option, it is kept
-        assertThat(WorkDirService.deleteSessions(workDir.toString(), List.of(dip), false, List.of(), null)).isEmpty();
+        assertThat(
+            WorkDirService.deleteSessions(workDir.toString(), List.of(dip), false, List.of(), null).deletedTmpDirs()
+        ).isEmpty();
         assertThat(dip).doesNotExist();
         assertThat(dipTmpDir).isDirectory();
 
         // the opened work uses it
         assertThat(
-            WorkDirService.deleteSessions(workDir.toString(), List.of(sipB), true, List.of(sipFile), null)
+            WorkDirService.deleteSessions(
+                workDir.toString(),
+                List.of(sipB),
+                true,
+                List.of(sipFile),
+                null
+            ).deletedTmpDirs()
         ).isEmpty();
         assertThat(sipB).doesNotExist();
         assertThat(sipTmpDir).isDirectory();
 
         SessionService.save(fromSip, sipA.toString());
         assertThat(
-            WorkDirService.deleteSessions(workDir.toString(), List.of(sipA), true, List.of(), null)
+            WorkDirService.deleteSessions(workDir.toString(), List.of(sipA), true, List.of(), null).deletedTmpDirs()
         ).containsExactly(sipTmpDir);
         assertThat(sipTmpDir).doesNotExist();
         assertThat(dipTmpDir).isDirectory();
@@ -213,5 +223,82 @@ class WorkDirServiceTest {
 
         assertThat(dir.resolve("a")).doesNotExist();
         assertThat(dir.resolve("outside/kept.txt")).exists();
+    }
+
+    @Test
+    void shouldDeleteNoTemporaryDirectoryWhenAnotherSessionIsUnreadable(@TempDir Path workDir) throws Exception {
+        // given
+        File session = workDir.resolve("sip.zip").toFile();
+        SessionService.save(importedIn(workDir, "TestSip.zip", false), session.toString());
+        File tmpDir = workDir.resolve("TestSip.zip-tmpdir").toFile();
+        // a copy of the session interrupted, which may use the same temporary directory
+        Path unreadable = workDir.resolve("unreadable.zip");
+        Files.copy(session.toPath(), unreadable);
+        SessionServiceTest.truncate(unreadable);
+
+        // when
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(session),
+            true,
+            List.of(),
+            null
+        );
+
+        // then
+        assertThat(session).doesNotExist();
+        assertThat(tmpDir).isDirectory();
+        assertThat(deletion.deletedTmpDirs()).isEmpty();
+        assertThat(deletion.unreadableSessions()).containsExactly(unreadable.toFile());
+    }
+
+    @Test
+    void shouldDeleteTheTemporaryDirectoriesWhenTheUnreadableSessionIsDeletedToo(@TempDir Path workDir)
+        throws Exception {
+        // given
+        File session = workDir.resolve("sip.zip").toFile();
+        SessionService.save(importedIn(workDir, "TestSip.zip", false), session.toString());
+        File tmpDir = workDir.resolve("TestSip.zip-tmpdir").toFile();
+        Path unreadable = workDir.resolve("unreadable.zip");
+        Files.copy(session.toPath(), unreadable);
+        SessionServiceTest.truncate(unreadable);
+
+        // when
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(session, unreadable.toFile()),
+            true,
+            List.of(),
+            null
+        );
+
+        // then
+        assertThat(unreadable).doesNotExist();
+        assertThat(tmpDir).doesNotExist();
+        assertThat(deletion.deletedTmpDirs()).containsExactly(tmpDir);
+        assertThat(deletion.unreadableSessions()).isEmpty();
+    }
+
+    @Test
+    void shouldNotReportUnreadableSessionsWhenTheTemporaryDirectoriesAreKept(@TempDir Path workDir) throws Exception {
+        // given
+        File session = workDir.resolve("sip.zip").toFile();
+        SessionService.save(importedIn(workDir, "TestSip.zip", false), session.toString());
+        Path unreadable = workDir.resolve("unreadable.zip");
+        Files.copy(session.toPath(), unreadable);
+        SessionServiceTest.truncate(unreadable);
+
+        // when
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(session),
+            false,
+            List.of(),
+            null
+        );
+
+        // then
+        assertThat(session).doesNotExist();
+        assertThat(deletion.unreadableSessions()).isEmpty();
     }
 }

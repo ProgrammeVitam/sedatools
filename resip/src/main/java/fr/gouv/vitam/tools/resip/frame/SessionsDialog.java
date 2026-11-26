@@ -63,6 +63,7 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 
 import static fr.gouv.vitam.tools.resip.app.ResipGraphicApp.OK_DIALOG;
+import static fr.gouv.vitam.tools.resip.app.ResipGraphicApp.listedItems;
 import static fr.gouv.vitam.tools.resip.utils.ResipLogger.getGlobalLogger;
 
 /**
@@ -192,7 +193,8 @@ public class SessionsDialog extends JDialog {
         );
         withTmpDirsCheckBox.setToolTipText(
             "Un répertoire temporaire utilisé par une autre session du répertoire de travail, ou par le travail " +
-            "ouvert, est conservé. Les sessions sauvegardées ailleurs ne sont pas connues."
+            "ouvert, est conservé. Aucun n'est supprimé si une autre session du répertoire de travail est " +
+            "illisible. Les sessions sauvegardées ailleurs ne sont pas connues."
         );
         actionPanel.add(withTmpDirsCheckBox);
         loadButton = new JButton("Charger");
@@ -345,9 +347,18 @@ public class SessionsDialog extends JDialog {
         StringBuilder message = new StringBuilder("Vous allez supprimer définitivement ");
         message.append(sessions.size() == 1 ? "la session:\n" : "les " + sessions.size() + " sessions:\n");
         for (File session : sessions) message.append("  - ").append(session).append("\n");
-        if (withTmpDirsCheckBox.isSelected()) message.append(
-            "ainsi que les répertoires temporaires qu'elles sont seules à utiliser.\n"
-        );
+        if (withTmpDirsCheckBox.isSelected()) {
+            message.append(
+                "ainsi que les répertoires temporaires qu'elles sont seules à utiliser parmi les sessions\n" +
+                "du répertoire de travail. Les sessions enregistrées hors du répertoire de travail ne sont\n" +
+                "pas prises en compte, les répertoires temporaires qu'elles utilisent peuvent être supprimés.\n"
+            );
+            List<String> unreadableSessions = unreadableSessionsOtherThan(sessions);
+            if (!unreadableSessions.isEmpty()) message
+                .append("Attention, aucun répertoire temporaire ne sera supprimé, car ces sessions illisibles\n")
+                .append("peuvent en utiliser:\n")
+                .append(listedItems(unreadableSessions));
+        }
         message.append("Voulez-vous continuer?");
         if (
             UserInteractionDialog.getUserAnswer(
@@ -372,9 +383,9 @@ public class SessionsDialog extends JDialog {
             SEDALibProgressLogger.OBJECTS_GROUP,
             1000
         );
-        new SwingWorker<List<File>, Void>() {
+        new SwingWorker<WorkDirService.SessionsDeletion, Void>() {
             @Override
-            protected List<File> doInBackground() throws Exception {
+            protected WorkDirService.SessionsDeletion doInBackground() throws Exception {
                 return WorkDirService.deleteSessions(workDir, sessions, withTmpDirs, pathsInUse, spl);
             }
 
@@ -382,11 +393,12 @@ public class SessionsDialog extends JDialog {
             protected void done() {
                 deleting = false;
                 try {
-                    List<File> deletedTmpDirs = get();
+                    WorkDirService.SessionsDeletion deletion = get();
                     for (File session : sessions) getGlobalLogger()
                         .log(ResipLogger.GLOBAL, "resip: session [" + session + "] supprimée", null);
-                    for (File tmpDir : deletedTmpDirs) getGlobalLogger()
+                    for (File tmpDir : deletion.deletedTmpDirs()) getGlobalLogger()
                         .log(ResipLogger.GLOBAL, "resip: répertoire temporaire [" + tmpDir + "] supprimé", null);
+                    if (!deletion.unreadableSessions().isEmpty()) warnAboutKeptTmpDirs(deletion.unreadableSessions());
                 } catch (ExecutionException e) {
                     showError("Erreur de suppression", e.getCause());
                 } catch (InterruptedException e) {
@@ -395,6 +407,38 @@ public class SessionsDialog extends JDialog {
                 refresh();
             }
         }.execute();
+    }
+
+    // the unreadable sessions listed, but the given ones
+    private List<String> unreadableSessionsOtherThan(List<File> sessions) {
+        List<String> unreadableSessions = new ArrayList<>();
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            SessionInfo info = tableModel.getInfo(row);
+            if ((info.getError() != null) && !sessions.contains(info.getFile())) unreadableSessions.add(
+                info.getFile().toString()
+            );
+        }
+        return unreadableSessions;
+    }
+
+    private void warnAboutKeptTmpDirs(List<File> unreadableSessions) {
+        List<String> names = new ArrayList<>();
+        for (File session : unreadableSessions) names.add(session.toString());
+        getGlobalLogger()
+            .log(
+                ResipLogger.GLOBAL,
+                "resip: aucun répertoire temporaire supprimé, des sessions sont illisibles " + names,
+                null
+            );
+        UserInteractionDialog.getUserAnswer(
+            owner,
+            "Les sessions sont supprimées, mais aucun répertoire temporaire ne l'est,\n" +
+            "car ces sessions illisibles du répertoire de travail peuvent en utiliser:\n" +
+            listedItems(names),
+            "Information",
+            UserInteractionDialog.IMPORTANT_DIALOG,
+            "Supprimez ou réparez ces sessions pour pouvoir supprimer les répertoires temporaires."
+        );
     }
 
     // the sessions, one per row
