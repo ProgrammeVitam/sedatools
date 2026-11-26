@@ -212,6 +212,8 @@ public class StructuredDataObjectGroupEditorPanel extends JPanel implements Data
 
     private void addDataObjectGroupButton(ActionEvent event) {
         DataObjectGroup dataObjectGroup = new DataObjectGroup();
+        // the package gives the SEDA version to the added data objects, the group is only registered in it when saved
+        dataObjectGroup.setDataObjectPackage(editedArchiveUnit.getDataObjectPackage());
         try {
             dataObjectGroupEditor.editDataObjectGroup(dataObjectGroup);
             scrollPane.setVisible(true);

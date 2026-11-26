@@ -47,14 +47,14 @@ import fr.gouv.vitam.tools.resip.data.Work;
 import fr.gouv.vitam.tools.resip.utils.ResipException;
 import fr.gouv.vitam.tools.resip.utils.ResipLogger;
 import fr.gouv.vitam.tools.sedalib.core.ArchiveTransfer;
+import fr.gouv.vitam.tools.sedalib.core.BinaryDataObject;
 import fr.gouv.vitam.tools.sedalib.core.DataObjectPackage;
 import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageDeserializer;
 import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageSerializer;
-import fr.gouv.vitam.tools.sedalib.core.seda.SedaContext;
-import fr.gouv.vitam.tools.sedalib.core.seda.SedaVersion;
 import fr.gouv.vitam.tools.sedalib.inout.importer.DiskToArchiveTransferImporter;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
@@ -68,6 +68,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -118,6 +119,7 @@ class WorkTest implements UseTestFiles {
         Work ow = new Work(null, oic, gmc);
 
         DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            SedaVersion.V2_1,
             ow.getCreationContext().getOnDiskInput(),
             spl
         );
@@ -159,20 +161,14 @@ class WorkTest implements UseTestFiles {
      */
     @Test
     void TestResipWorkSedaVersionSerializationDeserialization() throws ResipException, IOException {
-        SedaVersion previousVersion = SedaContext.getVersion();
-        try {
-            SedaContext.setVersion(SedaVersion.V2_2);
-            String file = "./target/tmpJunit/junit_resipWork_seda22.rsp";
-            new File("./target/tmpJunit").mkdirs();
+        String file = "./target/tmpJunit/junit_resipWork_seda22.rsp";
+        new File("./target/tmpJunit").mkdirs();
 
-            Work ow = new Work(new DataObjectPackage(), null, new ExportContext());
-            ow.save(file);
+        Work ow = new Work(new DataObjectPackage(SedaVersion.V2_2), null, new ExportContext());
+        ow.save(file);
 
-            assertEquals(SedaVersion.V2_2, Work.getSeda2VersionFromFile(file));
-            assertEquals(SedaVersion.V2_2, Work.createFromFile(file).getVersion());
-        } finally {
-            SedaContext.setVersion(previousVersion);
-        }
+        assertEquals(SedaVersion.V2_2, Work.getSeda2VersionFromFile(file));
+        assertEquals(SedaVersion.V2_2, Work.createFromFile(file).getVersion());
     }
 
     /**
@@ -184,23 +180,48 @@ class WorkTest implements UseTestFiles {
      */
     @Test
     void TestResipWorkWithoutSedaVersionIsReadAsSeda21() throws ResipException, IOException {
-        SedaVersion previousVersion = SedaContext.getVersion();
-        try {
-            SedaContext.setVersion(SedaVersion.V2_2);
-            String file = "./target/tmpJunit/junit_resipWork_seda22.rsp";
-            String legacyFile = "./target/tmpJunit/junit_resipWork_legacy.rsp";
-            new File("./target/tmpJunit").mkdirs();
+        String file = "./target/tmpJunit/junit_resipWork_seda22.rsp";
+        String legacyFile = "./target/tmpJunit/junit_resipWork_legacy.rsp";
+        new File("./target/tmpJunit").mkdirs();
 
-            new Work(new DataObjectPackage(), null, new ExportContext()).save(file);
-            removeVersionFromSaveFile(file, legacyFile);
+        new Work(new DataObjectPackage(SedaVersion.V2_2), null, new ExportContext()).save(file);
+        removeVersionFromSaveFile(file, legacyFile);
 
-            assertEquals(SedaVersion.V2_1, Work.getSeda2VersionFromFile(legacyFile));
-        } finally {
-            SedaContext.setVersion(previousVersion);
+        assertEquals(SedaVersion.V2_1, Work.getSeda2VersionFromFile(legacyFile));
+    }
+
+    @Test
+    void shouldReadAnOldSessionWithoutAnySedaVersionAsSeda21() throws Exception {
+        // Given a session saved before the SEDA version was serialized, neither in the work nor in its package
+        String file = "./target/tmpJunit/junit_resipWork_disk.rsp";
+        String legacyFile = "./target/tmpJunit/junit_resipWork_disk_legacy.rsp";
+        new File("./target/tmpJunit").mkdirs();
+        DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            SedaVersion.V2_1,
+            "src/test/resources/PacketSamples/SampleWithoutLinksModelV2",
+            null
+        );
+        di.doImport();
+        new Work(di.getArchiveTransfer().getDataObjectPackage(), null, new ExportContext()).save(file);
+        removeVersionFromSaveFile(file, legacyFile, true);
+
+        // When
+        Work work = Work.createFromFile(legacyFile);
+
+        // Then the package and the metadata of its binaries are in SEDA 2.1
+        assertThat(work.getDataObjectPackage().getSedaVersion()).isEqualTo(SedaVersion.V2_1);
+        assertThat(work.getDataObjectPackage().getBdoInDataObjectPackageIdMap()).isNotEmpty();
+        for (BinaryDataObject bdo : work.getDataObjectPackage().getBdoInDataObjectPackageIdMap().values()) {
+            assertThat(bdo.getMetadataFormatIdentification().getSedaVersion()).isEqualTo(SedaVersion.V2_1);
         }
     }
 
     private void removeVersionFromSaveFile(String source, String destination) throws IOException {
+        removeVersionFromSaveFile(source, destination, false);
+    }
+
+    private void removeVersionFromSaveFile(String source, String destination, boolean alsoFromThePackage)
+        throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         JsonNode workNode;
         try (ZipInputStream zis = new ZipInputStream(new FileInputStream(source))) {
@@ -208,6 +229,9 @@ class WorkTest implements UseTestFiles {
             workNode = mapper.readTree(zis);
         }
         ((ObjectNode) workNode).remove("version");
+        if (alsoFromThePackage) ((ObjectNode) workNode.get("dataObjectPackage")).remove(
+                DataObjectPackageDeserializer.SEDA_VERSION_FIELD
+            );
         try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(destination))) {
             zos.putNextEntry(new ZipEntry("work.json"));
             zos.write(mapper.writeValueAsBytes(workNode));

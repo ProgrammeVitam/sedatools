@@ -38,15 +38,17 @@
 package fr.gouv.vitam.tools.sedalib.core;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import fr.gouv.vitam.tools.sedalib.core.seda.SedaContext;
+import fr.gouv.vitam.tools.sedalib.core.seda.ManifestSedaVersion;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
 import fr.gouv.vitam.tools.sedalib.xml.IndentXMLTool;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLEventReader;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLStreamWriter;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLValidator;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 
 import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.events.StartElement;
 import javax.xml.stream.events.XMLEvent;
 import javax.xml.validation.Schema;
 import java.io.ByteArrayOutputStream;
@@ -81,14 +83,34 @@ public class ArchiveTransfer {
     // Constructors
 
     /**
-     * Instantiates a new archive transfer. Used for json deserialization.
+     * Instantiates an archive transfer for json deserialization, which sets its DataObjectPackage
+     * and so its SEDA version.
      */
-    public ArchiveTransfer() {
+    private ArchiveTransfer() {
         this.globalMetadata = null;
-        this.setDataObjectPackage(new DataObjectPackage());
+    }
+
+    /**
+     * Instantiates a new archive transfer.
+     *
+     * @param sedaVersion the SEDA version of the archive transfer
+     */
+    public ArchiveTransfer(SedaVersion sedaVersion) {
+        this.globalMetadata = null;
+        this.setDataObjectPackage(new DataObjectPackage(sedaVersion));
     }
 
     // Methods
+
+    /**
+     * Gets the SEDA version, the one of its DataObjectPackage.
+     *
+     * @return the SEDA version
+     */
+    @JsonIgnore
+    public SedaVersion getSedaVersion() {
+        return dataObjectPackage.getSedaVersion();
+    }
 
     /**
      * Gets the summary description of ArchiveTransfer. It list the number of
@@ -118,19 +140,15 @@ public class ArchiveTransfer {
             xmlWriter.writeNamespace("xlink", "http://www.w3.org/1999/xlink");
             xmlWriter.writeNamespace("pr", "info:lc/xmlns/premis-v2");
 
-            final fr.gouv.vitam.tools.sedaschema.SedaVersion schema = SedaContext.getVersion().getSchemaVersion();
-            if (schema == null) throw new SEDALibException(
-                "Version [" + SedaContext.getVersion() + "] sans schéma",
-                null
-            );
-            final String mainXsd = schema.getMainXsdResource();
-            xmlWriter.writeDefaultNamespace(schema.getNamespace());
+            final SedaVersion sedaVersion = getSedaVersion();
+            final String mainXsd = sedaVersion.getMainXsdResource();
+            xmlWriter.writeDefaultNamespace(sedaVersion.getNamespace());
             xmlWriter.writeNamespace("xsi", "http://www.w3.org/2001/XMLSchema-instance");
             xmlWriter.writeAttribute(
                 "xsi",
                 "http://www.w3.org/2001/XMLSchema-instance",
                 "schemaLocation",
-                schema.getNamespace() + " " + mainXsd.substring(mainXsd.lastIndexOf('/') + 1)
+                sedaVersion.getNamespace() + " " + mainXsd.substring(mainXsd.lastIndexOf('/') + 1)
             );
             xmlWriter.setXmlId(true);
         } catch (XMLStreamException e) {
@@ -236,17 +254,25 @@ public class ArchiveTransfer {
      * @throws SEDALibException if the XML can't be read or is not in expected form
      */
 
-    private static void importStartDocument(SEDAXMLEventReader xmlReader) throws SEDALibException {
+    private static SedaVersion importStartDocument(
+        SEDAXMLEventReader xmlReader,
+        SedaVersion fallbackSedaVersion,
+        SEDALibProgressLogger sedaLibProgressLogger
+    ) throws SEDALibException {
         XMLEvent event;
+        StartElement root;
         try {
             event = xmlReader.nextUsefullEvent();
             if (!event.isStartDocument()) throw new SEDALibException("Pas de document XML");
+            event = xmlReader.peekUsefullEvent();
+            root = event.isStartElement() ? event.asStartElement() : null;
             if (!xmlReader.nextBlockIfNamed("ArchiveTransfer")) {
                 throw new SEDALibException("Pas d'élément ArchiveTransfer");
             }
         } catch (XMLStreamException e) {
             throw new SEDALibException("Erreur de lecture XML", e);
         }
+        return ManifestSedaVersion.of(root, fallbackSedaVersion, sedaLibProgressLogger);
     }
 
     /**
@@ -331,12 +357,15 @@ public class ArchiveTransfer {
     /**
      * Import the whole structure from XML SEDA Manifest.
      *
+     * The SEDA version is the one of the manifest namespace.
+     *
      * @param xmlReader             the SEDAXMLEventReader reading the SEDA manifest
      * @param rootDir               the directory where the BinaryDataObject files are
      *                              exported
      * @param sedaLibProgressLogger the progress logger or null if no progress log expected
      * @return the read ArchiveTransfer
-     * @throws SEDALibException     if the XML can't be read or is not in expected form
+     * @throws SEDALibException     if the XML can't be read, is not in expected form or not in a known
+     *                              SEDA version
      * @throws InterruptedException if export process is interrupted
      */
     public static ArchiveTransfer fromSedaXml(
@@ -344,12 +373,39 @@ public class ArchiveTransfer {
         String rootDir,
         SEDALibProgressLogger sedaLibProgressLogger
     ) throws SEDALibException, InterruptedException {
+        return fromSedaXml(xmlReader, null, rootDir, sedaLibProgressLogger);
+    }
+
+    /**
+     * Import the whole structure from XML SEDA Manifest.
+     *
+     * The SEDA version is the one of the manifest namespace.
+     *
+     * @param xmlReader             the SEDAXMLEventReader reading the SEDA manifest
+     * @param fallbackSedaVersion   the SEDA version of a manifest without namespace nor declared XSD, null to
+     *                              refuse it, see {@link ManifestSedaVersion}
+     * @param rootDir               the directory where the BinaryDataObject files are
+     *                              exported
+     * @param sedaLibProgressLogger the progress logger or null if no progress log expected
+     * @return the read ArchiveTransfer
+     * @throws SEDALibException     if the XML can't be read, is not in expected form or not in a known
+     *                              SEDA version
+     * @throws InterruptedException if export process is interrupted
+     */
+    public static ArchiveTransfer fromSedaXml(
+        SEDAXMLEventReader xmlReader,
+        SedaVersion fallbackSedaVersion,
+        String rootDir,
+        SEDALibProgressLogger sedaLibProgressLogger
+    ) throws SEDALibException, InterruptedException {
         ArchiveTransfer archiveTransfer;
-        importStartDocument(xmlReader);
-        archiveTransfer = new ArchiveTransfer();
+        SedaVersion sedaVersion = importStartDocument(xmlReader, fallbackSedaVersion, sedaLibProgressLogger);
+        archiveTransfer = new ArchiveTransfer(sedaVersion);
         archiveTransfer.setGlobalMetadata(new GlobalMetadata());
         importHeader(xmlReader, archiveTransfer);
-        archiveTransfer.setDataObjectPackage(DataObjectPackage.fromSedaXml(xmlReader, rootDir, sedaLibProgressLogger));
+        archiveTransfer.setDataObjectPackage(
+            DataObjectPackage.fromSedaXml(xmlReader, sedaVersion, rootDir, sedaLibProgressLogger)
+        );
         importFooter(xmlReader, archiveTransfer);
         importEndDocument(xmlReader);
 
@@ -373,7 +429,7 @@ public class ArchiveTransfer {
             throw new SEDALibException("Echec d'écriture XML du manifest", e);
         }
         SEDAXMLValidator sedaXMLvalidator = new SEDAXMLValidator();
-        Schema sedaSchema = SEDAXMLValidator.getSEDASchema();
+        Schema sedaSchema = SEDAXMLValidator.getSEDASchema(getSedaVersion());
         sedaXMLvalidator.checkWithXSDSchema(manifest, sedaSchema);
     }
 

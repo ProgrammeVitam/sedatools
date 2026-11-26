@@ -38,6 +38,7 @@
 package fr.gouv.vitam.tools.sedalib.core;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import fr.gouv.vitam.tools.sedalib.core.seda.ManifestSedaVersion;
 import fr.gouv.vitam.tools.sedalib.metadata.Operation;
 import fr.gouv.vitam.tools.sedalib.metadata.SEDAMetadata;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.InnerIdentifierType;
@@ -45,8 +46,10 @@ import fr.gouv.vitam.tools.sedalib.metadata.namedtype.StringType;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLEventReader;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 
 import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.events.StartElement;
 import javax.xml.stream.events.XMLEvent;
 
 import static fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger.GLOBAL;
@@ -115,15 +118,34 @@ public class ArchiveDeliveryRequestReply {
     // Constructors
 
     /**
-     * Instantiates a new empty ArchiveDeliveryRequestReply. Used for json
-     * deserialization.
+     * Instantiates an ArchiveDeliveryRequestReply for json deserialization, which sets its
+     * DataObjectPackage and so its SEDA version.
      */
-    public ArchiveDeliveryRequestReply() {
+    private ArchiveDeliveryRequestReply() {
         this.globalMetadata = null;
-        this.setDataObjectPackage(new DataObjectPackage());
+    }
+
+    /**
+     * Instantiates a new empty ArchiveDeliveryRequestReply.
+     *
+     * @param sedaVersion the SEDA version of the reply
+     */
+    public ArchiveDeliveryRequestReply(SedaVersion sedaVersion) {
+        this.globalMetadata = null;
+        this.setDataObjectPackage(new DataObjectPackage(sedaVersion));
     }
 
     // Methods
+
+    /**
+     * Gets the SEDA version, the one of its DataObjectPackage.
+     *
+     * @return the SEDA version
+     */
+    @JsonIgnore
+    public SedaVersion getSedaVersion() {
+        return dataObjectPackage.getSedaVersion();
+    }
 
     /**
      * Gets the summary description of ArchiveDeliveryRequestReply. It list the
@@ -143,19 +165,30 @@ public class ArchiveDeliveryRequestReply {
      * Import start document of SEDA ArchiveDeliveryRequestReply XML.
      *
      * @param xmlReader             the SEDAXMLEventReader reading the SEDA manifest
-     * @throws SEDALibException if the XML can't be read or is not in expected form
+     * @param fallbackSedaVersion   the version of a manifest without namespace, see {@link ManifestSedaVersion}
+     * @param sedaLibProgressLogger the progress logger or null if no progress log expected
+     * @return the SEDA version of the manifest
+     * @throws SEDALibException if the XML can't be read, is not in expected form or not in a known SEDA version
      */
-    private static void importStartDocument(SEDAXMLEventReader xmlReader) throws SEDALibException {
+    private static SedaVersion importStartDocument(
+        SEDAXMLEventReader xmlReader,
+        SedaVersion fallbackSedaVersion,
+        SEDALibProgressLogger sedaLibProgressLogger
+    ) throws SEDALibException {
         XMLEvent event;
+        StartElement root;
         try {
             event = xmlReader.nextUsefullEvent();
             if (!event.isStartDocument()) throw new SEDALibException("Pas de document XML");
+            event = xmlReader.peekUsefullEvent();
+            root = event.isStartElement() ? event.asStartElement() : null;
             if (!xmlReader.nextBlockIfNamed("ArchiveDeliveryRequestReply")) {
                 throw new SEDALibException("Pas d'élément ArchiveTransfer");
             }
         } catch (XMLStreamException e) {
             throw new SEDALibException("Erreur de lecture XML", e);
         }
+        return ManifestSedaVersion.of(root, fallbackSedaVersion, sedaLibProgressLogger);
     }
 
     /**
@@ -223,7 +256,8 @@ public class ArchiveDeliveryRequestReply {
             if (xmlReader.peekBlockIfNamed("ReplyCode")) {
                 archiveDeliveryRequestReply.replyCode = (StringType) SEDAMetadata.fromSedaXml(
                     xmlReader,
-                    StringType.class
+                    StringType.class,
+                    archiveDeliveryRequestReply.getSedaVersion()
                 );
                 SEDALibProgressLogger.doProgressLog(
                     sedaLibProgressLogger,
@@ -235,7 +269,8 @@ public class ArchiveDeliveryRequestReply {
             if (xmlReader.peekBlockIfNamed("Operation")) {
                 archiveDeliveryRequestReply.operation = (Operation) SEDAMetadata.fromSedaXml(
                     xmlReader,
-                    Operation.class
+                    Operation.class,
+                    archiveDeliveryRequestReply.getSedaVersion()
                 );
                 SEDALibProgressLogger.doProgressLog(
                     sedaLibProgressLogger,
@@ -247,7 +282,8 @@ public class ArchiveDeliveryRequestReply {
             if (xmlReader.peekBlockIfNamed("MessageRequestIdentifier")) {
                 archiveDeliveryRequestReply.messageRequestIdentifier = (StringType) SEDAMetadata.fromSedaXml(
                     xmlReader,
-                    StringType.class
+                    StringType.class,
+                    archiveDeliveryRequestReply.getSedaVersion()
                 );
                 SEDALibProgressLogger.doProgressLog(
                     sedaLibProgressLogger,
@@ -259,7 +295,8 @@ public class ArchiveDeliveryRequestReply {
             if (xmlReader.peekBlockIfNamed("AuthorizationRequestReplyIdentifier")) {
                 archiveDeliveryRequestReply.authorizationRequestReplyIdentifier = (StringType) SEDAMetadata.fromSedaXml(
                     xmlReader,
-                    StringType.class
+                    StringType.class,
+                    archiveDeliveryRequestReply.getSedaVersion()
                 );
                 SEDALibProgressLogger.doProgressLog(
                     sedaLibProgressLogger,
@@ -271,7 +308,8 @@ public class ArchiveDeliveryRequestReply {
             if (xmlReader.peekBlockIfNamed("UnitIdentifier")) {
                 archiveDeliveryRequestReply.unitIdentifier = (StringType) SEDAMetadata.fromSedaXml(
                     xmlReader,
-                    StringType.class
+                    StringType.class,
+                    archiveDeliveryRequestReply.getSedaVersion()
                 );
                 SEDALibProgressLogger.doProgressLog(
                     sedaLibProgressLogger,
@@ -283,7 +321,8 @@ public class ArchiveDeliveryRequestReply {
             if (xmlReader.peekBlockIfNamed("ArchivalAgency")) {
                 archiveDeliveryRequestReply.archivalAgency = (InnerIdentifierType) SEDAMetadata.fromSedaXml(
                     xmlReader,
-                    InnerIdentifierType.class
+                    InnerIdentifierType.class,
+                    archiveDeliveryRequestReply.getSedaVersion()
                 );
                 SEDALibProgressLogger.doProgressLog(
                     sedaLibProgressLogger,
@@ -295,7 +334,8 @@ public class ArchiveDeliveryRequestReply {
             if (xmlReader.peekBlockIfNamed("Requester")) {
                 archiveDeliveryRequestReply.requester = (InnerIdentifierType) SEDAMetadata.fromSedaXml(
                     xmlReader,
-                    InnerIdentifierType.class
+                    InnerIdentifierType.class,
+                    archiveDeliveryRequestReply.getSedaVersion()
                 );
                 SEDALibProgressLogger.doProgressLog(
                     sedaLibProgressLogger,
@@ -342,12 +382,15 @@ public class ArchiveDeliveryRequestReply {
     /**
      * Import the whole structure from XML SEDA Manifest.
      *
+     * The SEDA version is the one of the manifest namespace.
+     *
      * @param xmlReader             the SEDAXMLEventReader reading the SEDA manifest
      * @param rootDir               the directory where the BinaryDataObject files are
      *                              exported
      * @param sedaLibProgressLogger the progress logger or null if no progress log expected
      * @return the read ArchiveDeliveryRequestReply
-     * @throws SEDALibException     if the XML can't be read or is not in expected form
+     * @throws SEDALibException     if the XML can't be read, is not in expected form or not in a known
+     *                              SEDA version
      * @throws InterruptedException if export process is interrupted
      */
     public static ArchiveDeliveryRequestReply fromSedaXml(
@@ -355,13 +398,38 @@ public class ArchiveDeliveryRequestReply {
         String rootDir,
         SEDALibProgressLogger sedaLibProgressLogger
     ) throws SEDALibException, InterruptedException {
+        return fromSedaXml(xmlReader, null, rootDir, sedaLibProgressLogger);
+    }
+
+    /**
+     * Import the whole structure from XML SEDA Manifest.
+     *
+     * The SEDA version is the one of the manifest namespace.
+     *
+     * @param xmlReader             the SEDAXMLEventReader reading the SEDA manifest
+     * @param fallbackSedaVersion   the SEDA version of a manifest without namespace nor declared XSD, null to
+     *                              refuse it, see {@link ManifestSedaVersion}
+     * @param rootDir               the directory where the BinaryDataObject files are
+     *                              exported
+     * @param sedaLibProgressLogger the progress logger or null if no progress log expected
+     * @return the read ArchiveDeliveryRequestReply
+     * @throws SEDALibException     if the XML can't be read, is not in expected form or not in a known
+     *                              SEDA version
+     * @throws InterruptedException if export process is interrupted
+     */
+    public static ArchiveDeliveryRequestReply fromSedaXml(
+        SEDAXMLEventReader xmlReader,
+        SedaVersion fallbackSedaVersion,
+        String rootDir,
+        SEDALibProgressLogger sedaLibProgressLogger
+    ) throws SEDALibException, InterruptedException {
         ArchiveDeliveryRequestReply archiveDeliveryRequestReply;
-        importStartDocument(xmlReader);
-        archiveDeliveryRequestReply = new ArchiveDeliveryRequestReply();
+        SedaVersion sedaVersion = importStartDocument(xmlReader, fallbackSedaVersion, sedaLibProgressLogger);
+        archiveDeliveryRequestReply = new ArchiveDeliveryRequestReply(sedaVersion);
         archiveDeliveryRequestReply.setGlobalMetadata(new GlobalMetadata());
         importHeader(xmlReader, archiveDeliveryRequestReply, sedaLibProgressLogger);
         archiveDeliveryRequestReply.setDataObjectPackage(
-            DataObjectPackage.fromSedaXml(xmlReader, rootDir, sedaLibProgressLogger)
+            DataObjectPackage.fromSedaXml(xmlReader, sedaVersion, rootDir, sedaLibProgressLogger)
         );
         importFooter(xmlReader, archiveDeliveryRequestReply, sedaLibProgressLogger);
         importEndDocument(xmlReader, archiveDeliveryRequestReply);

@@ -37,14 +37,11 @@
  */
 package fr.gouv.vitam.tools.sedalib.xml;
 
-import fr.gouv.vitam.tools.sedalib.SedaContextExtension;
 import fr.gouv.vitam.tools.sedalib.core.GlobalMetadata;
-import fr.gouv.vitam.tools.sedalib.core.seda.SedaContext;
-import fr.gouv.vitam.tools.sedalib.core.seda.SedaVersion;
 import fr.gouv.vitam.tools.sedalib.inout.importer.DiskToArchiveTransferImporter;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -55,27 +52,25 @@ import static fr.gouv.vitam.tools.sedalib.TestUtilities.readFileToString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@ExtendWith(SedaContextExtension.class)
 public class SEDAValidationTest {
 
     @Test
     public void testSeda2_1ArchiveTransferCompliance() throws SEDALibException {
         // Given
         String sedaFilePath = "src/test/resources/xml/seda2_1ArchiveTransfer.xml"; // Modify with actual path
-        SedaContext.setVersion(SedaVersion.V2_1);
         SEDAXMLValidator validator = new SEDAXMLValidator();
         String sedaContent = readFileToString(sedaFilePath);
 
         // When
-        boolean isValid = validator.checkWithXSDSchema(sedaContent, SEDAXMLValidator.getSEDASchema());
+        boolean isValid = validator.checkWithXSDSchema(sedaContent, SEDAXMLValidator.getSEDASchema(SedaVersion.V2_1));
 
         // Then
         assertThat(isValid).as("Validation process on SEDA 2.1 failed").isTrue();
     }
 
     private static String manifestIn(SedaVersion sedaVersion) throws Exception {
-        SedaContext.setVersion(sedaVersion);
         DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            sedaVersion,
             "src/test/resources/PacketSamples/SampleWithoutLinksModelV1",
             null
         );
@@ -96,7 +91,7 @@ public class SEDAValidationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = SedaVersion.class, names = { "V2_1", "V2_2", "V2_3" })
+    @EnumSource(SedaVersion.class)
     public void testVitamAcceptsSigningInformationAndPersistentIdentifier(SedaVersion sedaVersion) throws Exception {
         // Vitam back ports them from 2.3 to 2.1 and 2.2
         String manifest = manifestIn(sedaVersion).replaceFirst(
@@ -108,7 +103,9 @@ public class SEDAValidationTest {
             "</Content>"
         );
 
-        assertThat(new SEDAXMLValidator().checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema())).isTrue();
+        assertThat(
+            new SEDAXMLValidator().checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema(sedaVersion))
+        ).isTrue();
     }
 
     @Test
@@ -121,15 +118,14 @@ public class SEDAValidationTest {
         );
         SEDAXMLValidator validator = new SEDAXMLValidator();
 
-        assertThat(validator.checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema())).isTrue();
+        assertThat(validator.checkWithXSDSchema(manifest, SEDAXMLValidator.getSEDASchema(SedaVersion.V2_3))).isTrue();
         // the official XSD types Extended with the abstract OpenType, closed to the SEDA namespace
         assertThatThrownBy(
             () ->
                 validator.checkWithXSDSchema(
                     manifest,
                     SEDAXMLValidator.getSchemaFromXSDResource(
-                        SEDAValidationTest.class.getClassLoader()
-                            .getResource(SedaVersion.V2_3.getSchemaVersion().getMainXsdResource())
+                        SEDAValidationTest.class.getClassLoader().getResource(SedaVersion.V2_3.getMainXsdResource())
                     )
                 )
         ).hasMessageContaining("Extended");

@@ -37,31 +37,36 @@
  */
 package fr.gouv.vitam.tools.sedalib.core.json;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.module.SimpleModule;
-import fr.gouv.vitam.tools.sedalib.SedaContextExtension;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import fr.gouv.vitam.tools.sedalib.UseTestFiles;
 import fr.gouv.vitam.tools.sedalib.core.ArchiveTransfer;
+import fr.gouv.vitam.tools.sedalib.core.DataObjectGroup;
 import fr.gouv.vitam.tools.sedalib.core.DataObjectPackage;
 import fr.gouv.vitam.tools.sedalib.inout.importer.DiskToArchiveTransferImporter;
+import fr.gouv.vitam.tools.sedalib.metadata.content.Event;
+import fr.gouv.vitam.tools.sedalib.metadata.management.LogBook;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibJsonProcessingException;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.IOException;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@ExtendWith(SedaContextExtension.class)
 class ArchiveTransferSerDeserializerTest implements UseTestFiles {
 
     @Test
     void TestSipSerializationDeserialization() throws SEDALibException, IOException, InterruptedException {
         // do import of test directory
         DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            SedaVersion.V2_1,
             "src/test/resources/PacketSamples" + "/SampleWithoutLinksModelV1",
             null
         );
@@ -88,6 +93,96 @@ class ArchiveTransferSerDeserializerTest implements UseTestFiles {
         //		mapper.writeValue(new FileOutputStream("target/tmpJunit/junit_sip.json"), di.getArchiveTransfer());
         //		mapper.writeValue(new FileOutputStream("target/tmpJunit/junit_sip_after.json"), dssip);
         assertEquals(ssip, sdssip);
+    }
+
+    @Test
+    void shouldKeepTheLogBookOfADataObjectGroupThroughJson() throws Exception {
+        DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            SedaVersion.V2_2,
+            "src/test/resources/PacketSamples" + "/SampleWithoutLinksModelV1",
+            null
+        );
+        di.addIgnorePattern("Thumbs.db");
+        di.addIgnorePattern("pagefile.sys");
+        di.doImport();
+        DataObjectGroup dog = di
+            .getArchiveTransfer()
+            .getDataObjectPackage()
+            .getDogInDataObjectPackageIdMap()
+            .values()
+            .iterator()
+            .next();
+        LogBook logBook = new LogBook(SedaVersion.V2_2);
+        logBook.addMetadata(new Event(SedaVersion.V2_2, "evt-1", "Test", null, "OK"));
+        dog.setLogBook(logBook);
+
+        ObjectMapper mapper = new ObjectMapper();
+        SimpleModule module = new SimpleModule();
+        module.addSerializer(DataObjectPackage.class, new DataObjectPackageSerializer());
+        module.addDeserializer(DataObjectPackage.class, new DataObjectPackageDeserializer());
+        mapper.registerModule(module);
+
+        ArchiveTransfer reread = mapper.readValue(
+            mapper.writeValueAsString(di.getArchiveTransfer()),
+            ArchiveTransfer.class
+        );
+
+        LogBook rereadLogBook = reread
+            .getDataObjectPackage()
+            .getDataObjectGroupById(dog.getInDataObjectPackageId())
+            .getLogBook();
+        assertThat(rereadLogBook.getSedaVersion()).isEqualTo(SedaVersion.V2_2);
+        assertThat(rereadLogBook.toString()).isEqualTo(logBook.toString());
+    }
+
+    private static ObjectMapper sedalibMapper() {
+        ObjectMapper mapper = new ObjectMapper();
+        SimpleModule module = new SimpleModule();
+        module.addSerializer(DataObjectPackage.class, new DataObjectPackageSerializer());
+        module.addDeserializer(DataObjectPackage.class, new DataObjectPackageDeserializer());
+        mapper.registerModule(module);
+        return mapper;
+    }
+
+    private static JsonNode serializedSample(ObjectMapper mapper) throws Exception {
+        DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            SedaVersion.V2_2,
+            "src/test/resources/PacketSamples" + "/SampleWithoutLinksModelV1",
+            null
+        );
+        di.doImport();
+        return mapper.readTree(mapper.writeValueAsString(di.getArchiveTransfer()));
+    }
+
+    @Test
+    void shouldRefuseASedaVersionGivenAfterThePackageContent() throws Exception {
+        // Given a package whose version comes last, as a tool other than sedalib may write it
+        ObjectMapper mapper = sedalibMapper();
+        JsonNode archiveTransfer = serializedSample(mapper);
+        ObjectNode dataObjectPackage = (ObjectNode) archiveTransfer.get("dataObjectPackage");
+        JsonNode version = dataObjectPackage.remove(DataObjectPackageDeserializer.SEDA_VERSION_FIELD);
+        dataObjectPackage.set(DataObjectPackageDeserializer.SEDA_VERSION_FIELD, version);
+
+        // When / Then
+        assertThatThrownBy(() -> mapper.treeToValue(archiveTransfer, ArchiveTransfer.class)).hasMessageContaining(
+            "doit précéder"
+        );
+    }
+
+    @Test
+    void shouldRefuseAnUnknownSedaVersion() throws Exception {
+        // Given
+        ObjectMapper mapper = sedalibMapper();
+        JsonNode archiveTransfer = serializedSample(mapper);
+        ((ObjectNode) archiveTransfer.get("dataObjectPackage")).put(
+                DataObjectPackageDeserializer.SEDA_VERSION_FIELD,
+                "9.9"
+            );
+
+        // When / Then
+        assertThatThrownBy(() -> mapper.treeToValue(archiveTransfer, ArchiveTransfer.class)).hasMessageContaining(
+            "Version SEDA [9.9] inconnue"
+        );
     }
 
     @Test

@@ -42,6 +42,7 @@ import fr.gouv.vitam.tools.sedalib.metadata.ArchiveUnitProfile;
 import fr.gouv.vitam.tools.sedalib.metadata.SEDAMetadata;
 import fr.gouv.vitam.tools.sedalib.metadata.content.Content;
 import fr.gouv.vitam.tools.sedalib.metadata.management.Management;
+import fr.gouv.vitam.tools.sedalib.metadata.namedtype.ComplexListType;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLEventReader;
@@ -191,7 +192,8 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
         if (archiveUnitProfileXmlData == null) return null;
         archiveUnitProfile = (ArchiveUnitProfile) SEDAMetadata.fromString(
             archiveUnitProfileXmlData,
-            ArchiveUnitProfile.class
+            ArchiveUnitProfile.class,
+            getSedaVersion()
         );
         // as fromString function normalise ArchiveUnitProfile had to destroy approximate version archiveUnitProfileXmlData
         archiveUnitProfileXmlData = null;
@@ -242,7 +244,7 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
             return management;
         }
         if (managementXmlData == null) return null;
-        management = (Management) SEDAMetadata.fromString(managementXmlData, Management.class);
+        management = (Management) SEDAMetadata.fromString(managementXmlData, Management.class, getSedaVersion());
         // as fromString function normalise Management had to destroy approximate version managementXmlData
         managementXmlData = null;
         return management;
@@ -254,6 +256,7 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
      * @param management the management
      */
     public void setManagement(Management management) {
+        checkVersionOf(management);
         this.managementXmlData = null;
         this.management = management;
     }
@@ -280,7 +283,7 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
         if (content != null) return true;
         if (contentXmlData == null) return false;
         try {
-            content = (Content) SEDAMetadata.fromString(contentXmlData, Content.class);
+            content = (Content) SEDAMetadata.fromString(contentXmlData, Content.class, getSedaVersion());
             contentXmlData = null;
         } catch (SEDALibException e) {
             return false;
@@ -298,7 +301,7 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
         if (getDataObjectPackage().getExportMetadataList() == null) return getContentXmlData();
         if (content != null) return content.filteredToString(getDataObjectPackage().getExportMetadataList());
         try {
-            content = (Content) SEDAMetadata.fromString(contentXmlData, Content.class);
+            content = (Content) SEDAMetadata.fromString(contentXmlData, Content.class, getSedaVersion());
             contentXmlData = null;
         } catch (SEDALibException e) {
             return contentXmlData;
@@ -328,7 +331,7 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
             return content;
         }
         if (contentXmlData == null) return null;
-        content = (Content) SEDAMetadata.fromString(contentXmlData, Content.class);
+        content = (Content) SEDAMetadata.fromString(contentXmlData, Content.class, getSedaVersion());
         // as fromString function normalise Content had to destroy approximate version contentXmlData
         contentXmlData = null;
         return content;
@@ -340,8 +343,22 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
      * @param content the content
      */
     public void setContent(Content content) {
+        checkVersionOf(content);
         this.contentXmlData = null;
         this.content = content;
+    }
+
+    // a metadata of another SEDA version than the package of the archive unit would be written in it as is
+    private void checkVersionOf(ComplexListType metadata) {
+        if ((metadata == null) || (getDataObjectPackage() == null)) return;
+        if (!metadata.isOfVersion(getDataObjectPackage().getSedaVersion())) throw new IllegalArgumentException(
+            "L'élément [" +
+            metadata.getXmlElementName() +
+            "] en SEDA " +
+            metadata.getSedaVersion() +
+            " ne peut être mis dans une ArchiveUnit en SEDA " +
+            getDataObjectPackage().getSedaVersion()
+        );
     }
 
     // Methods
@@ -354,7 +371,7 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
      * @throws SEDALibException if sub elements construction is not possible (not supposed to occur)
      */
     public void setDefaultContent(String title, String descriptionLevel) throws SEDALibException {
-        Content c = new Content();
+        Content c = new Content(getSedaVersion());
         c.addNewMetadata("DescriptionLevel", descriptionLevel);
         c.addNewMetadata("Title", title);
         setContent(c);

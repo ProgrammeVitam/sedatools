@@ -41,19 +41,17 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.module.SimpleModule;
-import fr.gouv.vitam.tools.sedalib.SedaContextExtension;
 import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageDeserializer;
 import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageSerializer;
 import fr.gouv.vitam.tools.sedalib.inout.importer.SIPToArchiveTransferImporter;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
 
-@ExtendWith(SedaContextExtension.class)
 class DataObjectPackageTest {
 
     @Test
@@ -594,5 +592,18 @@ class DataObjectPackageTest {
         ArchiveUnit au = si.getArchiveTransfer().getDataObjectPackage().getAuInDataObjectPackageIdMap().get("ID19");
         String sau = mapper.writeValueAsString(au);
         assertThat(sau).isEqualToNormalizingNewlines(testau);
+    }
+
+    @Test
+    void shouldRefuseToMoveTheContentOfAPackageInAnotherSedaVersion() throws Exception {
+        // Given
+        DataObjectPackage target = new DataObjectPackage(SedaVersion.V2_1);
+        ArchiveUnit targetAu = new ArchiveUnit(target);
+        DataObjectPackage moved = new DataObjectPackage(SedaVersion.V2_2);
+
+        // When / Then
+        assertThatThrownBy(() -> target.moveContentFromDataObjectPackage(moved, targetAu))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("SEDA 2.2");
     }
 }

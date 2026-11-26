@@ -42,6 +42,7 @@ import fr.gouv.vitam.tools.sedalib.core.BinaryDataObject;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLEventReader;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.apache.commons.compress.archivers.ArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream;
 import org.apache.commons.io.IOUtils;
@@ -100,6 +101,11 @@ public class SIPToArchiveTransferImporter {
      * The progress logger.
      */
     private SEDALibProgressLogger sedaLibProgressLogger;
+
+    /**
+     * The SEDA version of a manifest without namespace nor declared XSD.
+     */
+    private SedaVersion fallbackSedaVersion;
 
     /**
      * Unzip file.
@@ -224,6 +230,15 @@ public class SIPToArchiveTransferImporter {
     }
 
     /**
+     * Sets the SEDA version of a manifest without namespace nor declared XSD, refused if not set.
+     *
+     * @param fallbackSedaVersion the fallback SEDA version, or null
+     */
+    public void setFallbackSedaVersion(SedaVersion fallbackSedaVersion) {
+        this.fallbackSedaVersion = fallbackSedaVersion;
+    }
+
+    /**
      * Do import the SEDA SIP to ArchiveTransfer.
      *
      * @throws SEDALibException     if the XML manifest can't be read or is not in expected
@@ -246,7 +261,12 @@ public class SIPToArchiveTransferImporter {
             FileInputStream fis = new FileInputStream(unCompressDirectory + File.separator + manifest);
             SEDAXMLEventReader xmlReader = new SEDAXMLEventReader(fis)
         ) {
-            archiveTransfer = ArchiveTransfer.fromSedaXml(xmlReader, unCompressDirectory, sedaLibProgressLogger);
+            archiveTransfer = ArchiveTransfer.fromSedaXml(
+                xmlReader,
+                fallbackSedaVersion,
+                unCompressDirectory,
+                sedaLibProgressLogger
+            );
         } catch (XMLStreamException | IOException e) {
             throw new SEDALibException("Impossible d'importer le fichier [" + manifest + "] comme manifest du SIP", e);
         }
