@@ -253,4 +253,79 @@ class AnalysisServiceTest {
         );
         assertThat(duplicates.getArchiveUnitsByKey().values()).allSatisfy(aus -> assertThat(aus).hasSizeGreaterThan(1));
     }
+
+    // a BinaryDataObject of the work, whose Size is removed
+    private static BinaryDataObject withoutSize(Work work) {
+        BinaryDataObject bdo = work.getDataObjectPackage().getBdoInDataObjectPackageIdMap().values().iterator().next();
+        bdo.getMetadataList().removeIf(metadata -> metadata.getXmlElementName().equals("Size"));
+        assertThat(bdo.getMetadataSize()).isNull();
+        return bdo;
+    }
+
+    private static List<BinaryDataObject> found(LinkedHashMap<ArchiveUnit, List<BinaryDataObject>> result) {
+        return result.values().stream().flatMap(List::stream).toList();
+    }
+
+    @Test
+    void shouldFindABinaryDataObjectWithoutSizeWhenNoSizeIsSearched() throws Exception {
+        // given a work with a BinaryDataObject without Size
+        Work work = sampleWork();
+        BinaryDataObject sizeless = withoutSize(work);
+        int bdoCount = work.getDataObjectPackage().getBdoInDataObjectPackageIdMap().size();
+
+        // when searching all the formats, then the other ones, of any size
+        List<BinaryDataObject> all = found(
+            AnalysisService.technicalSearch(ghostRoot(work), List.of(), 0, Long.MAX_VALUE, Map.of())
+        );
+        List<BinaryDataObject> others = found(
+            AnalysisService.technicalSearch(
+                ghostRoot(work),
+                List.of(AnalysisService.OTHER_FORMATS),
+                0,
+                Long.MAX_VALUE,
+                Map.of()
+            )
+        );
+
+        // then it is found as the others
+        assertThat(all).hasSize(bdoCount).contains(sizeless);
+        assertThat(others).contains(sizeless);
+    }
+
+    @Test
+    void shouldNotFindABinaryDataObjectWithoutSizeWhenASizeIsSearched() throws Exception {
+        // given a work with a BinaryDataObject without Size
+        Work work = sampleWork();
+        BinaryDataObject sizeless = withoutSize(work);
+        int bdoCount = work.getDataObjectPackage().getBdoInDataObjectPackageIdMap().size();
+
+        // when searching any size from 0 byte, or up to the biggest
+        List<BinaryDataObject> fromZero = found(
+            AnalysisService.technicalSearch(ghostRoot(work), List.of(), 0, Long.MAX_VALUE - 1, Map.of())
+        );
+        List<BinaryDataObject> fromOne = found(
+            AnalysisService.technicalSearch(ghostRoot(work), List.of(), 1, Long.MAX_VALUE, Map.of())
+        );
+
+        // then only the others are found
+        assertThat(fromZero).hasSize(bdoCount - 1).doesNotContain(sizeless);
+        assertThat(fromOne).doesNotContain(sizeless);
+    }
+
+    @Test
+    void shouldComputeTheStatisticsWithoutTheBinaryDataObjectWithoutSize() throws Exception {
+        // given a work with a BinaryDataObject without Size
+        Work work = sampleWork();
+        withoutSize(work);
+        int bdoCount = work.getDataObjectPackage().getBdoInDataObjectPackageIdMap().size();
+        LinkedHashMap<String, List<String>> categories = new LinkedHashMap<>();
+        categories.put("Autres", List.of(AnalysisService.OTHER_FORMATS));
+
+        // when
+        List<StatisticData> statistics = AnalysisService.statistics(work.getDataObjectPackage(), categories, null);
+
+        // then the statistics are of the sizes known only
+        assertThat(statistics).extracting(StatisticData::getObjectNumber).containsExactly(bdoCount - 1, bdoCount - 1);
+        assertThat(statistics.get(1).getMinSize()).isPositive();
+    }
 }
