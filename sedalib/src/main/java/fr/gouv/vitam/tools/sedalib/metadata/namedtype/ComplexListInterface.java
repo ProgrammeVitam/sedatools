@@ -113,11 +113,24 @@ public interface ComplexListInterface {
      * @return SEDA version list for this annotation.
      */
     private static List<SedaVersion> getSedaVersions(ComplexListMetadataMap annotation) {
-        SedaVersion since = annotation.since().isEmpty() ? null : SedaVersion.from(annotation.since());
-        SedaVersion until = annotation.until().isEmpty() ? null : SedaVersion.from(annotation.until());
+        SedaVersion since = versionOf(annotation.since(), "since");
+        SedaVersion until = versionOf(annotation.until(), "until");
         List<SedaVersion> result = new ArrayList<>();
         for (SedaVersion version : SedaVersion.values()) if (version.isBetween(since, until)) result.add(version);
         return result;
+    }
+
+    // an annotation value is a version label, as "2.2", or empty for no bound
+    private static SedaVersion versionOf(String label, String bound) {
+        if (label.isEmpty()) return null;
+        try {
+            return SedaVersion.from(label);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                "Version SEDA [" + label + "] inconnue dans le " + bound + " d'une ComplexListMetadataMap",
+                e
+            );
+        }
     }
 
     /**
