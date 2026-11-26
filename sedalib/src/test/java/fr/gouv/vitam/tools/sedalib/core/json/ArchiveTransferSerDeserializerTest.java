@@ -42,8 +42,11 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import fr.gouv.vitam.tools.sedalib.UseTestFiles;
 import fr.gouv.vitam.tools.sedalib.core.ArchiveTransfer;
+import fr.gouv.vitam.tools.sedalib.core.DataObjectGroup;
 import fr.gouv.vitam.tools.sedalib.core.DataObjectPackage;
 import fr.gouv.vitam.tools.sedalib.inout.importer.DiskToArchiveTransferImporter;
+import fr.gouv.vitam.tools.sedalib.metadata.content.Event;
+import fr.gouv.vitam.tools.sedalib.metadata.management.LogBook;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibJsonProcessingException;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
@@ -51,6 +54,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -87,6 +91,46 @@ class ArchiveTransferSerDeserializerTest implements UseTestFiles {
         //		mapper.writeValue(new FileOutputStream("target/tmpJunit/junit_sip.json"), di.getArchiveTransfer());
         //		mapper.writeValue(new FileOutputStream("target/tmpJunit/junit_sip_after.json"), dssip);
         assertEquals(ssip, sdssip);
+    }
+
+    @Test
+    void shouldKeepTheLogBookOfADataObjectGroupThroughJson() throws Exception {
+        DiskToArchiveTransferImporter di = new DiskToArchiveTransferImporter(
+            SedaVersion.V2_2,
+            "src/test/resources/PacketSamples" + "/SampleWithoutLinksModelV1",
+            null
+        );
+        di.addIgnorePattern("Thumbs.db");
+        di.addIgnorePattern("pagefile.sys");
+        di.doImport();
+        DataObjectGroup dog = di
+            .getArchiveTransfer()
+            .getDataObjectPackage()
+            .getDogInDataObjectPackageIdMap()
+            .values()
+            .iterator()
+            .next();
+        LogBook logBook = new LogBook(SedaVersion.V2_2);
+        logBook.addMetadata(new Event(SedaVersion.V2_2, "evt-1", "Test", null, "OK"));
+        dog.setLogBook(logBook);
+
+        ObjectMapper mapper = new ObjectMapper();
+        SimpleModule module = new SimpleModule();
+        module.addSerializer(DataObjectPackage.class, new DataObjectPackageSerializer());
+        module.addDeserializer(DataObjectPackage.class, new DataObjectPackageDeserializer());
+        mapper.registerModule(module);
+
+        ArchiveTransfer reread = mapper.readValue(
+            mapper.writeValueAsString(di.getArchiveTransfer()),
+            ArchiveTransfer.class
+        );
+
+        LogBook rereadLogBook = reread
+            .getDataObjectPackage()
+            .getDataObjectGroupById(dog.getInDataObjectPackageId())
+            .getLogBook();
+        assertThat(rereadLogBook.getSedaVersion()).isEqualTo(SedaVersion.V2_2);
+        assertThat(rereadLogBook.toString()).isEqualTo(logBook.toString());
     }
 
     @Test

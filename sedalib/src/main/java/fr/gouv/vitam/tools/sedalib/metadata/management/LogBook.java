@@ -64,6 +64,14 @@ public class LogBook extends ComplexListType {
     }
 
     /**
+     * Instantiates a new logbook for json deserialization, its SEDA version being restored then.
+     */
+    @SuppressWarnings("unused")
+    private LogBook() {
+        super("LogBook");
+    }
+
+    /**
      * Instantiates a new logbook type from args, each is an event item.
      *
      * @param sedaVersion the SEDA version
