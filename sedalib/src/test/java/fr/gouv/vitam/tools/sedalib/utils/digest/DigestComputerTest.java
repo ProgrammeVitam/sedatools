@@ -262,4 +262,13 @@ class DigestComputerTest {
         }
         return sb.toString();
     }
+
+    @Test
+    void shouldGiveTheVitamNameOfAnAlgorithmTypedInAnotherCase() {
+        assertThat(DigestComputer.canonicalName(" sha-256 ")).isEqualTo("SHA-256");
+        assertThat(DigestComputer.canonicalName("Sha-512")).isEqualTo("SHA-512");
+        // an algorithm Vitam doesn't accept keeps its name, only trimmed
+        assertThat(DigestComputer.canonicalName(" sha3-256")).isEqualTo("sha3-256");
+        assertThat(DigestComputer.canonicalName(null)).isNull();
+    }
 }

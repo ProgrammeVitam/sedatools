@@ -85,6 +85,23 @@ public class DigestComputer {
     }
 
     /**
+     * Gives the name an algorithm has for Vitam when it is the same but for the case: Java accepts
+     * "sha-256" while Vitam only accepts "SHA-256".
+     *
+     * @param algorithm the algorithm name, or null
+     * @return the Vitam name of the algorithm, or the trimmed given name for an algorithm Vitam
+     * doesn't accept
+     */
+    public static String canonicalName(String algorithm) {
+        if (algorithm == null) return null;
+        String trimmed = algorithm.trim();
+        for (String vitamAlgorithm : VITAM_ALGORITHMS) if (
+            vitamAlgorithm.equalsIgnoreCase(trimmed)
+        ) return vitamAlgorithm;
+        return trimmed;
+    }
+
+    /**
      * Tells if Java can compute digests with an algorithm.
      *
      * @param algorithm the algorithm name

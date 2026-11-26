@@ -179,7 +179,7 @@ public class DigestThread extends SwingWorker<String, String> {
 
     private static String typedAlgorithm(JComboBox<String> comboBox) {
         Object typed = comboBox.getEditor().getItem();
-        return typed == null ? null : typed.toString().trim();
+        return typed == null ? null : DigestComputer.canonicalName(typed.toString());
     }
 
     /**

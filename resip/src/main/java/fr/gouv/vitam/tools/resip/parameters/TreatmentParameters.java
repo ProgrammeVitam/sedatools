@@ -88,7 +88,9 @@ public class TreatmentParameters {
      */
     public static String digestAlgorithmOf(Preferences preferences) {
         String algorithm = preferences.getPrefProperties().getProperty(DIGEST_ALGORITHM_PREF, null);
-        return (algorithm == null) || algorithm.isBlank() ? DigestComputer.DEFAULT_ALGORITHM : algorithm.trim();
+        return (algorithm == null) || algorithm.isBlank()
+            ? DigestComputer.DEFAULT_ALGORITHM
+            : DigestComputer.canonicalName(algorithm);
     }
 
     /**
@@ -433,7 +435,7 @@ public class TreatmentParameters {
     public void setDigestAlgorithm(String digestAlgorithm) {
         this.digestAlgorithm = (digestAlgorithm == null) || digestAlgorithm.isBlank()
             ? DigestComputer.DEFAULT_ALGORITHM
-            : digestAlgorithm.trim();
+            : DigestComputer.canonicalName(digestAlgorithm);
     }
 
     // Getters and setters
