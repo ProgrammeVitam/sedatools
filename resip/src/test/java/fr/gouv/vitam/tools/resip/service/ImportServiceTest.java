@@ -212,14 +212,8 @@ class ImportServiceTest {
             MailTestSupport.SENT_MBOX.toString(),
             workDir
         );
-        MailTestSupport.setGraphicAppStandIn();
-        ImportResult result;
-        try {
-            // when
-            result = importService.doImport(context, SedaVersion.V2_2, null, mepl);
-        } finally {
-            MailTestSupport.removeGraphicAppStandIn();
-        }
+        // when
+        ImportResult result = importService.doImport(context, SedaVersion.V2_2, null, mepl);
 
         // then the container is a RecordGrp of an ArchiveUnit by message
         List<ArchiveUnit> roots = result

@@ -150,14 +150,9 @@ class AddServiceTest {
         BinaryDataObject container,
         MailExtractProgressLogger mepl
     ) throws Exception {
-        MailTestSupport.setGraphicAppStandIn();
-        try {
-            ImportResult imported = service.extractMails(container, null, mepl);
-            assertThat(imported.getSummary()).contains("extraction depuis un conteneur courriel");
-            return service.replaceByExpansion(work, archiveUnit, container, imported.getDataObjectPackage(), null);
-        } finally {
-            MailTestSupport.removeGraphicAppStandIn();
-        }
+        ImportResult imported = service.extractMails(container, null, mepl);
+        assertThat(imported.getSummary()).contains("extraction depuis un conteneur courriel");
+        return service.replaceByExpansion(work, archiveUnit, container, imported.getDataObjectPackage(), null);
     }
 
     @Test

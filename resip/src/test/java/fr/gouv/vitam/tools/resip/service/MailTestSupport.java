@@ -39,21 +39,17 @@ package fr.gouv.vitam.tools.resip.service;
 
 import fr.gouv.vitam.tools.mailextractlib.core.StoreExtractor;
 import fr.gouv.vitam.tools.mailextractlib.utils.MailExtractProgressLogger;
-import fr.gouv.vitam.tools.resip.app.ResipGraphicApp;
-import fr.gouv.vitam.tools.resip.parameters.InterfaceParameters;
 import fr.gouv.vitam.tools.sedalib.core.ArchiveUnit;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import org.slf4j.LoggerFactory;
 
-import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * What the mail extraction tests need: the extractors, a progress logger, and a stand-in for the
- * graphic application.
+ * What the mail extraction tests need: the extractors and a progress logger.
  */
 final class MailTestSupport {
 
@@ -86,37 +82,6 @@ final class MailTestSupport {
             LoggerFactory.getLogger(MailTestSupport.class),
             MailExtractProgressLogger.MESSAGE_GROUP
         );
-    }
-
-    /**
-     * Sets a graphic application, not started, with the default interface parameters.
-     * <p>
-     * MailImporter reads the debug flag of the graphic application, and fails without it.
-     *
-     * @throws ReflectiveOperationException if the stand-in can't be set
-     */
-    static void setGraphicAppStandIn() throws ReflectiveOperationException {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
-        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
-        ResipGraphicApp app = (ResipGraphicApp) unsafe.allocateInstance(ResipGraphicApp.class);
-        app.interfaceParameters = new InterfaceParameters();
-        setTheApp(app);
-    }
-
-    /**
-     * Removes the graphic application stand-in.
-     *
-     * @throws ReflectiveOperationException if the stand-in can't be removed
-     */
-    static void removeGraphicAppStandIn() throws ReflectiveOperationException {
-        setTheApp(null);
-    }
-
-    private static void setTheApp(ResipGraphicApp app) throws ReflectiveOperationException {
-        Field theApp = ResipGraphicApp.class.getDeclaredField("theApp");
-        theApp.setAccessible(true);
-        theApp.set(null, app);
     }
 
     /**
