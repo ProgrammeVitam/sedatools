@@ -476,4 +476,24 @@ class ContentTest {
         // Then
         assertThat(cNextOut).isEqualTo(ResourceUtils.getResourceAsString("metadata/content_03.xml"));
     }
+
+    @Test
+    void shouldKeepTheRepeatsOfANonRepeatableMetadataWhenRead() throws SEDALibException {
+        // Given a Content with two DescriptionLanguage, which the XSD doesn't let repeat
+        String contentXmlData =
+            "<Content>" +
+            "<DescriptionLevel>Item</DescriptionLevel>" +
+            "<Title>Title</Title>" +
+            "<DescriptionLanguage>fra</DescriptionLanguage>" +
+            "<DescriptionLanguage>eng</DescriptionLanguage>" +
+            "</Content>";
+
+        // When
+        Content content = (Content) SEDAMetadata.fromString(contentXmlData, Content.class);
+
+        // Then both are kept, in their order, for the conformity check to report them
+        assertThat(content.toString()).contains(
+            "<DescriptionLanguage>fra</DescriptionLanguage>\n  <DescriptionLanguage>eng</DescriptionLanguage>"
+        );
+    }
 }

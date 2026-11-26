@@ -660,6 +660,25 @@ public interface ComplexListInterface {
     }
 
     /**
+     * Adds a metadata read from XML. Unlike {@link #addMetadata}, a metadata the schema doesn't let
+     * repeat is kept next to the one already read instead of replacing it: the read content is not
+     * lost, and the XSD conformity check reports it.
+     *
+     * @param metadata the read metadata
+     * @throws SEDALibException if adding unknown metadata to a non-expandable type
+     */
+    private void addReadMetadata(SEDAMetadata metadata) throws SEDALibException {
+        String xmlName = metadata.getXmlElementName();
+        int newIndex = indexOfMetadata(xmlName);
+        if ((newIndex == -1) || isAMultiValuedMetadata(xmlName) || isMetadataLacking(xmlName)) {
+            addMetadata(metadata);
+            return;
+        }
+        InsertionInfo info = computeInsertionInfoForKnownType(newIndex, true);
+        getMetadataList().add(info.insertionIndex, metadata);
+    }
+
+    /**
      * Checks if a specific metadata is missing in the provided metadata list.
      *
      * @param elementName the name of the metadata element to find
@@ -735,7 +754,7 @@ public interface ComplexListInterface {
                     else metadataClass = AnyXMLType.class;
                 } else metadataClass = mi.getMetadataClass();
                 SEDAMetadata sm = SEDAMetadata.fromSedaXml(xmlReader, metadataClass);
-                this.addMetadata(sm);
+                addReadMetadata(sm);
                 tmp = xmlReader.peekName();
             }
         } catch (XMLStreamException | IllegalArgumentException | SEDALibException e) {
@@ -793,7 +812,7 @@ public interface ComplexListInterface {
             while (elementName != null) {
                 Class<?> metadataClass = resolveMetadataClass(elementName, metadataMap, isNotExpandable);
                 SEDAMetadata metadata = SEDAMetadata.fromSedaXml(xmlReader, metadataClass);
-                addMetadata(metadata);
+                addReadMetadata(metadata);
                 elementName = xmlReader.peekName();
             }
         } catch (XMLStreamException | IllegalArgumentException | SEDALibException | IOException e) {
