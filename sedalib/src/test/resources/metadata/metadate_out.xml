@@ -44,6 +44,14 @@
         <ClassificationReassessingDate>1970-01-01</ClassificationReassessingDate>
         <NeedReassessingAuthorization>true</NeedReassessingAuthorization>
     </ClassificationRule>
+    <LogBook>
+        <Event>
+            <EventIdentifier>ID-00001</EventIdentifier>
+            <EventType>Request</EventType>
+            <EventDateTime>2000-01-01T13:10:00</EventDateTime>
+            <Outcome>OK</Outcome>
+        </Event>
+    </LogBook>
     <HoldRule>
         <Rule>TestHoldRule1</Rule>
         <StartDate>1970-01-01</StartDate>
@@ -57,14 +65,6 @@
         <PreventInheritance>true</PreventInheritance>
         <RefNonRuleId>TestHoldRule4</RefNonRuleId>
     </HoldRule>
-    <LogBook>
-        <Event>
-            <EventIdentifier>ID-00001</EventIdentifier>
-            <EventType>Request</EventType>
-            <EventDateTime>2000-01-01T13:10:00</EventDateTime>
-            <Outcome>OK</Outcome>
-        </Event>
-    </LogBook>
     <UpdateOperation>
         <ArchiveUnitIdentifierKey>
             <MetadataName>TestMetadataName</MetadataName>

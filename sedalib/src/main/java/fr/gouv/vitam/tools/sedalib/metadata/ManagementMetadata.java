@@ -37,23 +37,10 @@
  */
 package fr.gouv.vitam.tools.sedalib.metadata;
 
-import fr.gouv.vitam.tools.sedalib.metadata.management.AccessRule;
-import fr.gouv.vitam.tools.sedalib.metadata.management.AppraisalRule;
-import fr.gouv.vitam.tools.sedalib.metadata.management.ClassificationRule;
-import fr.gouv.vitam.tools.sedalib.metadata.management.DisseminationRule;
-import fr.gouv.vitam.tools.sedalib.metadata.management.HoldRule;
-import fr.gouv.vitam.tools.sedalib.metadata.management.ReuseRule;
-import fr.gouv.vitam.tools.sedalib.metadata.management.StorageRule;
-import fr.gouv.vitam.tools.sedalib.metadata.namedtype.AnyXMLType;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.ComplexListMetadataKind;
-import fr.gouv.vitam.tools.sedalib.metadata.namedtype.ComplexListMetadataMap;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.ComplexListType;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.RuleType;
-import fr.gouv.vitam.tools.sedalib.metadata.namedtype.StringType;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * The Class ManagementMetadata.
@@ -66,31 +53,6 @@ import java.util.Map;
  * objets-données."
  */
 public class ManagementMetadata extends ComplexListType {
-
-    /**
-     * Init metadata map.
-     */
-    @ComplexListMetadataMap(isExpandable = true)
-    public static final Map<String, ComplexListMetadataKind> metadataMap;
-
-    static {
-        metadataMap = new LinkedHashMap<>();
-        metadataMap.put("ArchivalProfile", new ComplexListMetadataKind(StringType.class, false));
-        metadataMap.put("ServiceLevel", new ComplexListMetadataKind(StringType.class, false));
-        metadataMap.put("AcquisitionInformation", new ComplexListMetadataKind(StringType.class, false));
-        metadataMap.put("LegalStatus", new ComplexListMetadataKind(StringType.class, false));
-        metadataMap.put("OriginatingAgencyIdentifier", new ComplexListMetadataKind(StringType.class, false));
-        metadataMap.put("SubmissionAgencyIdentifier", new ComplexListMetadataKind(StringType.class, false));
-        metadataMap.put("StorageRule", new ComplexListMetadataKind(StorageRule.class, false));
-        metadataMap.put("AppraisalRule", new ComplexListMetadataKind(AppraisalRule.class, false));
-        metadataMap.put("AccessRule", new ComplexListMetadataKind(AccessRule.class, false));
-        metadataMap.put("DisseminationRule", new ComplexListMetadataKind(DisseminationRule.class, false));
-        metadataMap.put("ReuseRule", new ComplexListMetadataKind(ReuseRule.class, false));
-        metadataMap.put("ClassificationRule", new ComplexListMetadataKind(ClassificationRule.class, false));
-        metadataMap.put("HoldRule", new ComplexListMetadataKind(HoldRule.class, false));
-        metadataMap.put("LogBook", new ComplexListMetadataKind(AnyXMLType.class, false));
-        metadataMap.put("NeedAuthorization", new ComplexListMetadataKind(StringType.class, false));
-    }
 
     /**
      * Instantiates a new Management.

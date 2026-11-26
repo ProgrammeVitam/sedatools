@@ -74,7 +74,7 @@ import java.util.*;
  * Example of a metadata map definition:
  * <pre>
  * {@code
- * @ComplexListMetadataMap(isExpandable = true, sedaVersion = { SedaVersion.V2_3 })
+ * @ComplexListMetadataMap(isExpandable = true, since = "2.3")
  * public static final Map<String, ComplexListMetadataKind> metadataMap_v3;
  *
  * static {
@@ -106,15 +106,31 @@ public interface ComplexListInterface {
     }
 
     /**
-     * Get SEDA version from annotation.
-     * When no has value provided, all SEDA version are positioned.
+     * Get SEDA versions from annotation, the ones between its since and until bounds.
+     * When no bound is provided, all SEDA versions are positioned.
      *
      * @param annotation a metadata definition map annotation.
      * @return SEDA version list for this annotation.
      */
     private static List<SedaVersion> getSedaVersions(ComplexListMetadataMap annotation) {
-        SedaVersion[] explicit = annotation.sedaVersion();
-        return explicit.length == 0 ? Arrays.asList(SedaVersion.values()) : Arrays.asList(explicit);
+        SedaVersion since = versionOf(annotation.since(), "since");
+        SedaVersion until = versionOf(annotation.until(), "until");
+        List<SedaVersion> result = new ArrayList<>();
+        for (SedaVersion version : SedaVersion.values()) if (version.isBetween(since, until)) result.add(version);
+        return result;
+    }
+
+    // an annotation value is a version label, as "2.2", or empty for no bound
+    private static SedaVersion versionOf(String label, String bound) {
+        if (label.isEmpty()) return null;
+        try {
+            return SedaVersion.from(label);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                "Version SEDA [" + label + "] inconnue dans le " + bound + " d'une ComplexListMetadataMap",
+                e
+            );
+        }
     }
 
     /**
@@ -130,7 +146,7 @@ public interface ComplexListInterface {
      * {@code
      * // Class definition with annotated metadata map
      * public class MyMetadata {
-     *   @ComplexListMetadataMap(isExpandable = true, sedaVersion = { SedaVersion.V2_3 })
+     *   @ComplexListMetadataMap(isExpandable = true, since = "2.3")
      *   public static final Map<String, ComplexListMetadataKind> metadataMap_v3;
      *   ...
      * }
@@ -224,6 +240,14 @@ public interface ComplexListInterface {
      */
     static Map<String, ComplexListMetadataKind> getMetadataMap(Class<?> complexListTypeMetadataClass)
         throws SEDALibException {
+        if (SchemaMetadataMapBuilder.isKnown(complexListTypeMetadataClass)) {
+            Map<String, ComplexListMetadataKind> built = SchemaMetadataMapBuilder.get(
+                complexListTypeMetadataClass,
+                SedaContext.getVersion()
+            );
+            if (built != null) return built;
+        }
+
         final Map<SedaVersion, Map<String, ComplexListMetadataKind>> metadataDefinitions =
             ComplexListInterface.metadataDefinitions(complexListTypeMetadataClass);
 
@@ -252,6 +276,10 @@ public interface ComplexListInterface {
      * @return true, if is not expendable
      */
     static Boolean isNotExpandable(Class<?> complexListTypeMetadataClass) {
+        if (
+            SchemaMetadataMapBuilder.isKnown(complexListTypeMetadataClass)
+        ) return !SchemaMetadataMapBuilder.isExpandable(complexListTypeMetadataClass);
+
         final Map<SedaVersion, Boolean> notExpandableFlags = ComplexListInterface.notExpandableFlags(
             complexListTypeMetadataClass
         );
@@ -645,6 +673,25 @@ public interface ComplexListInterface {
     }
 
     /**
+     * Adds a metadata read from XML. Unlike {@link #addMetadata}, a metadata the schema doesn't let
+     * repeat is kept next to the one already read instead of replacing it: the read content is not
+     * lost, and the XSD conformity check reports it.
+     *
+     * @param metadata the read metadata
+     * @throws SEDALibException if adding unknown metadata to a non-expandable type
+     */
+    private void addReadMetadata(SEDAMetadata metadata) throws SEDALibException {
+        String xmlName = metadata.getXmlElementName();
+        int newIndex = indexOfMetadata(xmlName);
+        if ((newIndex == -1) || isAMultiValuedMetadata(xmlName) || isMetadataLacking(xmlName)) {
+            addMetadata(metadata);
+            return;
+        }
+        InsertionInfo info = computeInsertionInfoForKnownType(newIndex, true);
+        getMetadataList().add(info.insertionIndex, metadata);
+    }
+
+    /**
      * Checks if a specific metadata is missing in the provided metadata list.
      *
      * @param elementName the name of the metadata element to find
@@ -720,7 +767,7 @@ public interface ComplexListInterface {
                     else metadataClass = AnyXMLType.class;
                 } else metadataClass = mi.getMetadataClass();
                 SEDAMetadata sm = SEDAMetadata.fromSedaXml(xmlReader, metadataClass);
-                this.addMetadata(sm);
+                addReadMetadata(sm);
                 tmp = xmlReader.peekName();
             }
         } catch (XMLStreamException | IllegalArgumentException | SEDALibException e) {
@@ -778,7 +825,7 @@ public interface ComplexListInterface {
             while (elementName != null) {
                 Class<?> metadataClass = resolveMetadataClass(elementName, metadataMap, isNotExpandable);
                 SEDAMetadata metadata = SEDAMetadata.fromSedaXml(xmlReader, metadataClass);
-                addMetadata(metadata);
+                addReadMetadata(metadata);
                 elementName = xmlReader.peekName();
             }
         } catch (XMLStreamException | IllegalArgumentException | SEDALibException | IOException e) {
