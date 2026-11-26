@@ -220,6 +220,8 @@ public class AboutDialog extends JDialog {
         try {
             Preferences.getInstance().reinitialisePrefs();
             ResipGraphicApp.getTheApp().treatmentParameters = new TreatmentParameters(Preferences.getInstance());
+            // the SEDA version event is published before the new parameters are set, so the flavour shown is refreshed here
+            ResipGraphicApp.getTheApp().refreshSedaVersionDisplay();
         } catch (Exception e) {
             UserInteractionDialog.getUserAnswer(
                 ResipGraphicApp.getTheApp().mainWindow,

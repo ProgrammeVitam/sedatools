@@ -272,7 +272,7 @@ public class ResipGraphicApp implements ActionListener, Runnable {
      * Shows the SEDA version of the interface in the window title and in the menus checking
      * conformity to it, once they exist.
      */
-    private void refreshSedaVersionDisplay() {
+    public void refreshSedaVersionDisplay() {
         if (sedaVersion == null) return;
         if (mainWindow != null) mainWindow.setTitle(getAppName() + " - " + sedaDisplayString());
         if (sedaValidationMenuItem != null) sedaValidationMenuItem.setText(
