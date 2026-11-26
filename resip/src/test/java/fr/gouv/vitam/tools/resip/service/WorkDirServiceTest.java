@@ -116,7 +116,7 @@ class WorkDirServiceTest {
         SessionService.save(fromDisk, inTmpDir.toString());
         SessionService.save(fromDisk, notUsingTmpDir.toString());
 
-        assertThat(SessionService.readOnDiskPaths(usingTmpDir.toString())).isNotEmpty();
+        assertThat(SessionService.readContent(usingTmpDir.toString()).onDiskPaths()).isNotEmpty();
         assertThat(WorkDirService.findSessionsUsingTmpDirs(workDir.toString())).containsExactlyInAnyOrder(
             usingTmpDir,
             inTmpDir
@@ -147,7 +147,7 @@ class WorkDirServiceTest {
         assertThat(info.getMissingBinaryCount()).isZero();
         assertThat(info.getUsedTmpDirs()).containsExactly(tmpDir);
 
-        String onDiskPath = SessionService.readOnDiskPaths(session.toString()).get(0);
+        String onDiskPath = SessionService.readContent(session.toString()).onDiskPaths().get(0);
         Files.delete(Path.of(onDiskPath));
 
         assertThat(WorkDirService.describeSessions(workDir.toString()).get(0).getMissingBinaryCount()).isEqualTo(1);
@@ -165,7 +165,7 @@ class WorkDirServiceTest {
         SessionService.save(fromDip, dip.toString());
         File sipTmpDir = workDir.resolve("TestSip.zip-tmpdir").toFile();
         File dipTmpDir = workDir.resolve("TestDIP.zip-tmpdir").toFile();
-        String sipFile = SessionService.readOnDiskPaths(sipA.toString()).get(0);
+        String sipFile = SessionService.readContent(sipA.toString()).onDiskPaths().get(0);
 
         // another session uses it
         assertThat(WorkDirService.deleteSessions(workDir.toString(), List.of(sipA), true, List.of(), null)).isEmpty();

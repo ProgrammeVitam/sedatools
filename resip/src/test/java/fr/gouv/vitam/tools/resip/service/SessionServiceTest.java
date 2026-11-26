@@ -37,6 +37,8 @@
  */
 package fr.gouv.vitam.tools.resip.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.gouv.vitam.tools.resip.data.Work;
 import fr.gouv.vitam.tools.resip.parameters.DiskImportContext;
 import fr.gouv.vitam.tools.resip.parameters.ExportContext;
@@ -51,10 +53,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -166,5 +174,68 @@ class SessionServiceTest {
         );
 
         assertThat(work.getVersion()).isEqualTo(SedaVersion.V2_3);
+    }
+
+    static void writeSession(Path file, String json) throws Exception {
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(file.toFile()))) {
+            zos.putNextEntry(new ZipEntry(SessionService.JSON_FILENAME));
+            zos.write(json.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+    }
+
+    // keeps the first half of a file, as an interrupted copy or save does
+    static void truncate(Path file) throws Exception {
+        byte[] content = Files.readAllBytes(file);
+        Files.write(file, Arrays.copyOf(content, content.length / 2));
+    }
+
+    @Test
+    void shouldReadTheVersionAndAllTheOnDiskPathsOfASession(@TempDir Path dir) throws Exception {
+        // given
+        String file = dir.resolve("session.rsp").toString();
+        SessionService.save(sampleWork(SedaVersion.V2_2), file);
+        List<String> expectedPaths = new ArrayList<>();
+        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(file))) {
+            zis.getNextEntry();
+            for (JsonNode path : new ObjectMapper().readTree(zis).findValues("onDiskPath")) if (
+                path.isTextual()
+            ) expectedPaths.add(path.asText());
+        }
+
+        // when
+        SessionService.SessionContent content = SessionService.readContent(file);
+
+        // then
+        assertThat(content.sedaVersion()).isEqualTo(SedaVersion.V2_2);
+        assertThat(content.onDiskPaths()).isNotEmpty().containsExactlyElementsOf(expectedPaths);
+    }
+
+    @Test
+    void shouldReadTheLegacyVersionOfASessionWithoutVersion(@TempDir Path dir) throws Exception {
+        // given
+        Path file = dir.resolve("legacy.rsp");
+        writeSession(file, "{\"dataObjectPackage\":{\"ghostRootAu\":{\"onDiskPath\":\"/root\"}},\"version\":null}");
+
+        // when
+        SessionService.SessionContent content = SessionService.readContent(file.toString());
+
+        // then
+        assertThat(content.sedaVersion()).isEqualTo(SessionService.LEGACY_SEDA_VERSION);
+        assertThat(content.onDiskPaths()).containsExactly("/root");
+    }
+
+    @Test
+    void shouldRefuseToReadATruncatedSession(@TempDir Path dir) throws Exception {
+        // given
+        Path file = dir.resolve("truncated.rsp");
+        SessionService.save(sampleWork(SedaVersion.V2_1), file.toString());
+        truncate(file);
+
+        // when / then
+        assertThat(SessionService.isSession(file.toFile())).isTrue();
+        assertThatThrownBy(() -> SessionService.readContent(file.toString()))
+            .isInstanceOf(ResipException.class)
+            .hasMessageContaining("ne permet pas de retrouver une session Resip");
     }
 }

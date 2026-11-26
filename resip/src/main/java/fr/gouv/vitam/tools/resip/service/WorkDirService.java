@@ -39,7 +39,6 @@ package fr.gouv.vitam.tools.resip.service;
 
 import fr.gouv.vitam.tools.resip.utils.ResipException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
-import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 
 import java.io.File;
 import java.io.IOException;
@@ -159,14 +158,20 @@ public final class WorkDirService {
         Set<File> usedTmpDirs = new TreeSet<>();
         addTmpDirOf(normalized(session.getPath()), workDir, usedTmpDirs);
         try {
-            SedaVersion sedaVersion = SessionService.readSedaVersion(session.getPath());
+            SessionService.SessionContent content = SessionService.readContent(session.getPath());
             int missingBinaryCount = 0;
-            for (String onDiskPath : SessionService.readOnDiskPaths(session.getPath())) {
+            for (String onDiskPath : content.onDiskPaths()) {
                 Path path = normalized(onDiskPath);
                 if ((path == null) || !Files.isReadable(path)) missingBinaryCount++;
                 addTmpDirOf(path, workDir, usedTmpDirs);
             }
-            return new SessionInfo(session, sedaVersion, missingBinaryCount, new ArrayList<>(usedTmpDirs), null);
+            return new SessionInfo(
+                session,
+                content.sedaVersion(),
+                missingBinaryCount,
+                new ArrayList<>(usedTmpDirs),
+                null
+            );
         } catch (ResipException e) {
             return new SessionInfo(session, null, 0, new ArrayList<>(usedTmpDirs), e.getMessage());
         }

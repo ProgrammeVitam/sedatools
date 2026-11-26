@@ -42,10 +42,13 @@ import fr.gouv.vitam.tools.resip.parameters.Preferences;
 import fr.gouv.vitam.tools.resip.service.SessionInfo;
 import fr.gouv.vitam.tools.resip.service.WorkDirService;
 import fr.gouv.vitam.tools.resip.utils.ResipLogger;
+import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import java.awt.*;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -57,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 
 import static fr.gouv.vitam.tools.resip.app.ResipGraphicApp.OK_DIALOG;
 import static fr.gouv.vitam.tools.resip.utils.ResipLogger.getGlobalLogger;
@@ -65,7 +69,8 @@ import static fr.gouv.vitam.tools.resip.utils.ResipLogger.getGlobalLogger;
  * The class SessionsDialog.
  * <p>
  * Class for the management of the sessions saved in the work directory: they are listed with what
- * they need, and can be loaded or deleted.
+ * they need, and can be loaded or deleted. The sessions are read and deleted out of the event
+ * dispatch thread, as they may be big.
  */
 public class SessionsDialog extends JDialog {
 
@@ -85,6 +90,20 @@ public class SessionsDialog extends JDialog {
     private final SessionsTableModel tableModel;
     private final JTable table;
     private final JCheckBox withTmpDirsCheckBox;
+    private final JButton loadButton;
+    private final JButton deleteButton;
+    private final JButton closeButton;
+    private final JProgressBar progressBar;
+
+    /**
+     * The running reading of the sessions, null if none.
+     */
+    private transient SwingWorker<List<SessionInfo>, Void> refreshWorker;
+
+    /**
+     * True while sessions are deleted, the dialog can't be closed then.
+     */
+    private boolean deleting;
 
     /**
      * The session to load, null if none.
@@ -136,6 +155,15 @@ public class SessionsDialog extends JDialog {
         this.sessionToLoad = null;
 
         setPreferredSize(new Dimension(1000, 400));
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(
+            new WindowAdapter() {
+                @Override
+                public void windowClosing(WindowEvent e) {
+                    close();
+                }
+            }
+        );
         Container contentPane = getContentPane();
         contentPane.setLayout(new BorderLayout(5, 5));
 
@@ -153,6 +181,11 @@ public class SessionsDialog extends JDialog {
         table.getColumnModel().getColumn(4).setPreferredWidth(400);
         contentPane.add(new JScrollPane(table), BorderLayout.CENTER);
 
+        JPanel southPanel = new JPanel(new BorderLayout());
+        progressBar = new JProgressBar();
+        progressBar.setStringPainted(true);
+        progressBar.setVisible(false);
+        southPanel.add(progressBar, BorderLayout.NORTH);
         JPanel actionPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         withTmpDirsCheckBox = new JCheckBox(
             "Supprimer aussi les répertoires temporaires utilisés uniquement par ces sessions"
@@ -162,16 +195,17 @@ public class SessionsDialog extends JDialog {
             "ouvert, est conservé. Les sessions sauvegardées ailleurs ne sont pas connues."
         );
         actionPanel.add(withTmpDirsCheckBox);
-        JButton loadButton = new JButton("Charger");
+        loadButton = new JButton("Charger");
         loadButton.addActionListener(arg -> buttonLoad());
         actionPanel.add(loadButton);
-        JButton deleteButton = new JButton("Supprimer");
+        deleteButton = new JButton("Supprimer");
         deleteButton.addActionListener(arg -> buttonDelete());
         actionPanel.add(deleteButton);
-        JButton closeButton = new JButton("Fermer");
-        closeButton.addActionListener(arg -> setVisible(false));
+        closeButton = new JButton("Fermer");
+        closeButton.addActionListener(arg -> close());
         actionPanel.add(closeButton);
-        contentPane.add(actionPanel, BorderLayout.SOUTH);
+        southPanel.add(actionPanel, BorderLayout.CENTER);
+        contentPane.add(southPanel, BorderLayout.SOUTH);
 
         refresh();
         pack();
@@ -187,8 +221,86 @@ public class SessionsDialog extends JDialog {
         return sessionToLoad;
     }
 
+    // reads the sessions in the background, the table is updated when it's done
     private void refresh() {
-        tableModel.setInfos(WorkDirService.describeSessions(workDir));
+        setBusy("Lecture des sessions du répertoire de travail...");
+        refreshWorker = new SwingWorker<>() {
+            @Override
+            protected List<SessionInfo> doInBackground() {
+                return WorkDirService.describeSessions(workDir);
+            }
+
+            @Override
+            protected void done() {
+                if (isCancelled()) return;
+                refreshWorker = null;
+                setIdle();
+                try {
+                    tableModel.setInfos(get());
+                } catch (ExecutionException e) {
+                    showError("Erreur de lecture des sessions", e.getCause());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        refreshWorker.execute();
+    }
+
+    private void setBusy(String message) {
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        progressBar.setIndeterminate(true);
+        progressBar.setString(message);
+        progressBar.setVisible(true);
+        table.setEnabled(false);
+        withTmpDirsCheckBox.setEnabled(false);
+        loadButton.setEnabled(false);
+        deleteButton.setEnabled(false);
+        closeButton.setEnabled(!deleting);
+    }
+
+    private void setIdle() {
+        setCursor(Cursor.getDefaultCursor());
+        progressBar.setIndeterminate(false);
+        progressBar.setVisible(false);
+        table.setEnabled(true);
+        withTmpDirsCheckBox.setEnabled(true);
+        loadButton.setEnabled(true);
+        deleteButton.setEnabled(true);
+        closeButton.setEnabled(true);
+    }
+
+    // a deletion goes on until its end, a reading is useless once closed
+    private void close() {
+        if (deleting) return;
+        if (refreshWorker != null) {
+            refreshWorker.cancel(true);
+            refreshWorker = null;
+            setIdle();
+        }
+        setVisible(false);
+    }
+
+    private void showError(String message, Throwable e) {
+        UserInteractionDialog.getUserAnswer(
+            owner,
+            message + "\n" + errorDetails(e),
+            "Erreur",
+            UserInteractionDialog.ERROR_DIALOG,
+            null
+        );
+        getGlobalLogger().log(ResipLogger.ERROR, "resip: " + message, e);
+    }
+
+    /**
+     * Describes an error of a background treatment for the user, an {@link Error} such as an
+     * {@link OutOfMemoryError} with its type as its message alone is not explicit.
+     *
+     * @param e the error
+     * @return the description
+     */
+    public static String errorDetails(Throwable e) {
+        return e instanceof Error ? "-> " + e : ResipLogger.getMessagesStackString(e);
     }
 
     private List<File> selectedSessions() {
@@ -247,32 +359,42 @@ public class SessionsDialog extends JDialog {
             ) !=
             OK_DIALOG
         ) return;
-        try {
-            setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-            List<File> deletedTmpDirs = WorkDirService.deleteSessions(
-                workDir,
-                sessions,
-                withTmpDirsCheckBox.isSelected(),
-                pathsInUse,
-                null
-            );
-            for (File session : sessions) getGlobalLogger()
-                .log(ResipLogger.GLOBAL, "resip: session [" + session + "] supprimée", null);
-            for (File tmpDir : deletedTmpDirs) getGlobalLogger()
-                .log(ResipLogger.GLOBAL, "resip: répertoire temporaire [" + tmpDir + "] supprimé", null);
-        } catch (Exception e) {
-            UserInteractionDialog.getUserAnswer(
-                owner,
-                "Erreur de suppression\n->" + e.getMessage(),
-                "Erreur",
-                UserInteractionDialog.ERROR_DIALOG,
-                null
-            );
-            getGlobalLogger().log(ResipLogger.STEP, "resip: erreur de suppression de sessions", e);
-        } finally {
-            setCursor(Cursor.getDefaultCursor());
-            refresh();
-        }
+        boolean withTmpDirs = withTmpDirsCheckBox.isSelected();
+        deleting = true;
+        setBusy("Suppression des sessions...");
+        // the progress of a long deletion, such as the number of deleted files, is shown in the progress bar
+        SEDALibProgressLogger spl = new SEDALibProgressLogger(
+            getGlobalLogger().getLogger(),
+            SEDALibProgressLogger.OBJECTS_GROUP,
+            (count, log) -> SwingUtilities.invokeLater(() -> progressBar.setString(log)),
+            1000,
+            2,
+            SEDALibProgressLogger.OBJECTS_GROUP,
+            1000
+        );
+        new SwingWorker<List<File>, Void>() {
+            @Override
+            protected List<File> doInBackground() throws Exception {
+                return WorkDirService.deleteSessions(workDir, sessions, withTmpDirs, pathsInUse, spl);
+            }
+
+            @Override
+            protected void done() {
+                deleting = false;
+                try {
+                    List<File> deletedTmpDirs = get();
+                    for (File session : sessions) getGlobalLogger()
+                        .log(ResipLogger.GLOBAL, "resip: session [" + session + "] supprimée", null);
+                    for (File tmpDir : deletedTmpDirs) getGlobalLogger()
+                        .log(ResipLogger.GLOBAL, "resip: répertoire temporaire [" + tmpDir + "] supprimé", null);
+                } catch (ExecutionException e) {
+                    showError("Erreur de suppression", e.getCause());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                refresh();
+            }
+        }.execute();
     }
 
     // the sessions, one per row

@@ -37,8 +37,10 @@
  */
 package fr.gouv.vitam.tools.resip.service;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonStreamContext;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.module.SimpleModule;
@@ -62,6 +64,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -171,23 +174,56 @@ public final class SessionService {
         }
     }
 
+    private static final String ON_DISK_PATH = "onDiskPath";
+    // the SEDA version of the work, a field of the root
+    private static final String VERSION = "version";
+
     /**
-     * Reads the paths of the files a session uses, the ones of its BinaryDataObjects, without
-     * loading it.
+     * What the management of the sessions needs of a session file, read without loading it.
+     *
+     * @param sedaVersion the SEDA version of the session, {@link #LEGACY_SEDA_VERSION} for an old one
+     * @param onDiskPaths the paths of the files the session uses
+     */
+    public record SessionContent(SedaVersion sedaVersion, List<String> onDiskPaths) {}
+
+    /**
+     * Reads the SEDA version and the paths of the files a session uses, all the "onDiskPath" values
+     * of its json, in a single streaming pass which doesn't load the work, nor its json tree.
      *
      * @param file the session file
-     * @return the paths of the files
+     * @return the content
      * @throws ResipException if the file is not a readable session
      */
-    public static List<String> readOnDiskPaths(String file) throws ResipException {
-        List<String> paths = new ArrayList<>();
-        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(file))) {
-            JsonNode json = new ObjectMapper().readTree(openJson(zis, file));
-            for (JsonNode path : json.findValues("onDiskPath")) if (path.isTextual()) paths.add(path.asText());
+    public static SessionContent readContent(String file) throws ResipException {
+        SedaVersion sedaVersion = null;
+        List<String> onDiskPaths = new ArrayList<>();
+        try (
+            ZipInputStream zis = new ZipInputStream(new FileInputStream(file));
+            JsonParser parser = new ObjectMapper().createParser(openJson(zis, file))
+        ) {
+            JsonToken token;
+            while ((token = parser.nextToken()) != null) {
+                // the name of a value in an array is null
+                if (token != JsonToken.VALUE_STRING) continue;
+                String name = parser.currentName();
+                if (ON_DISK_PATH.equals(name)) onDiskPaths.add(parser.getText());
+                else if (
+                    VERSION.equals(name) && fieldPath(parser.getParsingContext()).equals(List.of(VERSION))
+                ) sedaVersion = parser.readValueAs(SedaVersion.class);
+            }
         } catch (IOException e) {
             throw unreadable(file, e);
         }
-        return paths;
+        return new SessionContent(sedaVersion == null ? LEGACY_SEDA_VERSION : sedaVersion, onDiskPaths);
+    }
+
+    // the names of the fields leading from the root of the json to the current value, arrays skipped
+    private static List<String> fieldPath(JsonStreamContext context) {
+        LinkedList<String> path = new LinkedList<>();
+        for (JsonStreamContext c = context; (c != null) && !c.inRoot(); c = c.getParent()) if (
+            c.inObject()
+        ) path.addFirst(c.getCurrentName());
+        return path;
     }
 
     /**

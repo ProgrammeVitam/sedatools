@@ -82,6 +82,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.ExecutionException;
 
 import static fr.gouv.vitam.tools.resip.threads.SeeManifestThread.launchSeeManifestThread;
 import static fr.gouv.vitam.tools.resip.utils.ResipLogger.getGlobalLogger;
@@ -809,13 +810,60 @@ public class ResipGraphicApp implements ActionListener, Runnable {
         return sessionsMenu;
     }
 
+    private static final String SESSIONS_MENU_WORKER = "sessionsMenuWorker";
+
+    // what the menu of the work directory lists
+    private record WorkDirSessions(List<File> sessions, List<File> tmpDirs) {}
+
+    // the work directory is read in the background, the menu is filled when it's done
     private void fillWorkDirSessionsMenu(JMenu sessionsMenu) {
         sessionsMenu.removeAll();
+        addMenuHeader(sessionsMenu, "Recherche des sessions...");
         Path workDir = Paths.get(new CreationContext(Preferences.getInstance()).getWorkDir());
+        SwingWorker<WorkDirSessions, Void> worker = new SwingWorker<>() {
+            @Override
+            protected WorkDirSessions doInBackground() {
+                return new WorkDirSessions(
+                    SessionService.findSessions(workDir.toString()),
+                    WorkDirService.findReimportableTmpDirs(workDir.toString())
+                );
+            }
+
+            @Override
+            protected void done() {
+                // the menu may have been opened again since
+                if (sessionsMenu.getClientProperty(SESSIONS_MENU_WORKER) != this) return;
+                sessionsMenu.putClientProperty(SESSIONS_MENU_WORKER, null);
+                sessionsMenu.removeAll();
+                try {
+                    fillWorkDirSessionsMenu(sessionsMenu, workDir, get());
+                } catch (ExecutionException e) {
+                    addMenuHeader(sessionsMenu, "Erreur de lecture du répertoire de travail: " + e.getCause());
+                    getGlobalLogger()
+                        .log(
+                            ResipLogger.ERROR,
+                            "resip: erreur de lecture du répertoire de travail " + workDir,
+                            e.getCause()
+                        );
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                // an opened menu is shown again to fit its new content
+                if (sessionsMenu.isPopupMenuVisible()) {
+                    sessionsMenu.setPopupMenuVisible(false);
+                    sessionsMenu.setPopupMenuVisible(true);
+                }
+            }
+        };
+        sessionsMenu.putClientProperty(SESSIONS_MENU_WORKER, worker);
+        worker.execute();
+    }
+
+    private void fillWorkDirSessionsMenu(JMenu sessionsMenu, Path workDir, WorkDirSessions content) {
         SimpleDateFormat dateFormat = new SimpleDateFormat("dd/MM/yyyy HH:mm");
 
         addMenuHeader(sessionsMenu, "Sessions sauvegardées");
-        List<File> sessions = SessionService.findSessions(workDir.toString());
+        List<File> sessions = content.sessions();
         if (sessions.isEmpty()) addMenuHeader(sessionsMenu, "  aucune");
         for (File session : sessions) {
             JMenuItem sessionMenuItem = new JMenuItem(
@@ -830,7 +878,7 @@ public class ResipGraphicApp implements ActionListener, Runnable {
 
         sessionsMenu.addSeparator();
         addMenuHeader(sessionsMenu, "Répertoires temporaires à réimporter (sans les modifications)");
-        List<File> tmpDirs = WorkDirService.findReimportableTmpDirs(workDir.toString());
+        List<File> tmpDirs = content.tmpDirs();
         if (tmpDirs.isEmpty()) addMenuHeader(sessionsMenu, "  aucun");
         for (File tmpDir : tmpDirs) {
             JMenuItem tmpDirMenuItem = new JMenuItem(
@@ -1159,29 +1207,76 @@ public class ResipGraphicApp implements ActionListener, Runnable {
         );
     }
 
+    private boolean isWorkOpenedForCleaning() {
+        if (currentWork == null) return false;
+        UserInteractionDialog.getUserAnswer(
+            mainWindow,
+            "Vous devez fermer tout travail en cours avant de\n" + "procéder au nettoyage du répertoire de travail",
+            "Information",
+            UserInteractionDialog.IMPORTANT_DIALOG,
+            null
+        );
+        return true;
+    }
+
+    // the sessions the cleaning breaks are searched in the background, the confirmation is asked when it's done
     private void emptyWorkDir() {
-        CreationContext cc;
-        try {
-            if (currentWork != null) {
-                UserInteractionDialog.getUserAnswer(
-                    mainWindow,
-                    "Vous devez fermer tout travail en cours avant de\n" +
-                    "procéder au nettoyage du répertoire de travail",
-                    "Information",
-                    UserInteractionDialog.IMPORTANT_DIALOG,
-                    null
-                );
-                return;
+        if (isWorkOpenedForCleaning()) return;
+        String workDir = new CreationContext(Preferences.getInstance()).getWorkDir();
+        InOutDialog searchDialog = new InOutDialog(mainWindow, "Nettoyage");
+        searchDialog.extProgressTextArea.setText(
+            "Recherche des sessions sauvegardées qui utilisent les répertoires temporaires de\n" + workDir + "..."
+        );
+        SwingWorker<List<File>, Void> searchWorker = new SwingWorker<>() {
+            @Override
+            protected List<File> doInBackground() {
+                return WorkDirService.findSessionsUsingTmpDirs(workDir);
             }
-            cc = new CreationContext(Preferences.getInstance());
+
+            @Override
+            protected void done() {
+                searchDialog.setVisible(false);
+                searchDialog.dispose();
+                if (isCancelled()) return;
+                try {
+                    confirmAndEmptyWorkDir(workDir, get());
+                } catch (ExecutionException e) {
+                    UserInteractionDialog.getUserAnswer(
+                        mainWindow,
+                        "Erreur fatale, impossible de faire le nettoyage \n" +
+                        SessionsDialog.errorDetails(e.getCause()),
+                        "Erreur",
+                        UserInteractionDialog.ERROR_DIALOG,
+                        null
+                    );
+                    getGlobalLogger()
+                        .log(
+                            ResipLogger.ERROR,
+                            "resip.graphicapp: erreur fatale, impossible de faire le nettoyage",
+                            e.getCause()
+                        );
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        searchDialog.setThread(searchWorker);
+        searchWorker.execute();
+        searchDialog.setVisible(true);
+    }
+
+    private void confirmAndEmptyWorkDir(String workDir, List<File> brokenSessions) {
+        try {
+            // a work may have been opened during the search
+            if (isWorkOpenedForCleaning()) return;
             if (
                 UserInteractionDialog.getUserAnswer(
                     mainWindow,
                     "Vous allez effacer tous les répertoires temporaires " +
                     "d'extraction (finissant par \"-tmpdir\")\ndans le répertoire de travail\n" +
-                    cc.getWorkDir() +
+                    workDir +
                     "\n" +
-                    brokenSessionsWarning(WorkDirService.findSessionsUsingTmpDirs(cc.getWorkDir())) +
+                    brokenSessionsWarning(brokenSessions) +
                     "Voulez-vous continuer?",
                     "Confirmation",
                     UserInteractionDialog.WARNING_DIALOG,
@@ -1192,7 +1287,7 @@ public class ResipGraphicApp implements ActionListener, Runnable {
                 OK_DIALOG
             ) return;
             InOutDialog inOutDialog = new InOutDialog(mainWindow, "Nettoyage");
-            CleanThread cleanThread = new CleanThread(cc.getWorkDir(), inOutDialog);
+            CleanThread cleanThread = new CleanThread(workDir, inOutDialog);
             cleanThread.execute();
             inOutDialog.setVisible(true);
         } catch (Exception e) {
