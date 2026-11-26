@@ -82,7 +82,8 @@ public final class WorkDirService {
 
     private static int deleteRecursively(File file, SEDALibProgressLogger spl, int deletedCount)
         throws InterruptedException {
-        if (file.isDirectory()) {
+        // a link is deleted, not followed: its target may be out of the work directory
+        if (file.isDirectory() && !Files.isSymbolicLink(file.toPath())) {
             File[] children = file.listFiles();
             if (children != null) for (File child : children) deletedCount = deleteRecursively(
                 child,
@@ -222,6 +223,10 @@ public final class WorkDirService {
         if (withTmpDirs) for (File tmpDir : candidates) {
             if (kept.contains(tmpDir) || !tmpDir.isDirectory()) continue;
             deleteRecursively(tmpDir, spl);
+            if (tmpDir.exists()) {
+                doProgressLog(spl, STEP, "Répertoire temporaire partiellement supprimé: " + tmpDir, null);
+                continue;
+            }
             doProgressLog(spl, STEP, "Répertoire temporaire supprimé: " + tmpDir, null);
             deletedTmpDirs.add(tmpDir);
         }

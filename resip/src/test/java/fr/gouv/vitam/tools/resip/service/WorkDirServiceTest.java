@@ -201,4 +201,17 @@ class WorkDirServiceTest {
         assertThat(WorkDirService.deleteRecursively(new File(dir.toFile(), "a"), null)).isEqualTo(2);
         assertThat(dir.resolve("a")).doesNotExist();
     }
+
+    @Test
+    void shouldDeleteALinkToADirectoryWithoutItsTarget(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("outside"));
+        Files.writeString(dir.resolve("outside/kept.txt"), "kept");
+        Files.createDirectories(dir.resolve("a"));
+        Files.createSymbolicLink(dir.resolve("a/link"), dir.resolve("outside"));
+
+        WorkDirService.deleteRecursively(new File(dir.toFile(), "a"), null);
+
+        assertThat(dir.resolve("a")).doesNotExist();
+        assertThat(dir.resolve("outside/kept.txt")).exists();
+    }
 }
