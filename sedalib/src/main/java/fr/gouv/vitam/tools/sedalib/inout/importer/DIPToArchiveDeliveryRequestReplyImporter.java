@@ -42,6 +42,7 @@ import fr.gouv.vitam.tools.sedalib.core.BinaryDataObject;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLEventReader;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.apache.commons.compress.archivers.ArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream;
 import org.apache.commons.io.IOUtils;
@@ -95,6 +96,11 @@ public class DIPToArchiveDeliveryRequestReplyImporter {
      * The progress logger.
      */
     private SEDALibProgressLogger sedaLibProgressLogger;
+
+    /**
+     * The SEDA version of a manifest without namespace nor declared XSD.
+     */
+    private SedaVersion fallbackSedaVersion;
 
     /**
      * Unzip file.
@@ -222,6 +228,15 @@ public class DIPToArchiveDeliveryRequestReplyImporter {
     }
 
     /**
+     * Sets the SEDA version of a manifest without namespace nor declared XSD, refused if not set.
+     *
+     * @param fallbackSedaVersion the fallback SEDA version, or null
+     */
+    public void setFallbackSedaVersion(SedaVersion fallbackSedaVersion) {
+        this.fallbackSedaVersion = fallbackSedaVersion;
+    }
+
+    /**
      * Do import the SEDA DIP to ArchiveDeliveryRequestReply.
      *
      * @throws SEDALibException     if the XML manifest can't be read or is not in expected
@@ -246,6 +261,7 @@ public class DIPToArchiveDeliveryRequestReplyImporter {
         ) {
             archiveDeliveryRequestReply = ArchiveDeliveryRequestReply.fromSedaXml(
                 xmlReader,
+                fallbackSedaVersion,
                 unCompressDirectory,
                 sedaLibProgressLogger
             );

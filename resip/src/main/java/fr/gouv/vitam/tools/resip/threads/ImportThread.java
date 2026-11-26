@@ -218,6 +218,8 @@ public class ImportThread extends SwingWorker<String, String> {
         SIPImportContext sic = (SIPImportContext) work.getCreationContext();
         String target = getTmpDirTarget(sic.getWorkDir(), sic.getOnDiskInput());
         SIPToArchiveTransferImporter si = new SIPToArchiveTransferImporter(sic.getOnDiskInput(), target, spl);
+        // a manifest without namespace is read in the version of the interface, as before the version was read
+        si.setFallbackSedaVersion(sedaVersion);
         si.doImport();
         setWorkFromArchiveTransfer(si.getArchiveTransfer());
         summary = si.getSummary();
@@ -234,6 +236,7 @@ public class ImportThread extends SwingWorker<String, String> {
             target,
             spl
         );
+        si.setFallbackSedaVersion(sedaVersion);
         si.doImport();
         setWorkFromArchiveDeliveryRequestReply(si.getArchiveDeliveryRequestReply());
         summary = si.getSummary();

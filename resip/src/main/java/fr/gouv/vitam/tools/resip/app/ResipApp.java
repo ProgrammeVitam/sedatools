@@ -525,6 +525,7 @@ public class ResipApp {
                         target,
                         spl
                     );
+                    si.setFallbackSedaVersion(sedaVersion);
                     si.doImport();
                     packet = si.getArchiveTransfer();
                 } else if (creationContext instanceof CSVImportContext) {
