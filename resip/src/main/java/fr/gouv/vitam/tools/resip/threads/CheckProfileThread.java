@@ -61,6 +61,7 @@ public class CheckProfileThread extends SwingWorker<String, String> {
     private InOutDialog inOutDialog;
     //run output
     private Throwable exitThrowable;
+    private boolean reindexed;
     // logger
     private SEDALibProgressLogger spl;
 
@@ -108,8 +109,9 @@ public class CheckProfileThread extends SwingWorker<String, String> {
 
             if (work == null) throw new ResipException("Pas de contenu à valider");
 
+            // the ids are renewed before the treatment, which may then fail
+            reindexed = work.getExportContext().isReindex();
             new ExportService(Preferences.getInstance()).validate(work, profileFileName, spl);
-            if (work.getExportContext().isReindex()) ResipGraphicApp.getTheWindow().treePane.allTreeChanged();
         } catch (Throwable e) { //NOSONAR
             exitThrowable = e;
         }
@@ -118,6 +120,7 @@ public class CheckProfileThread extends SwingWorker<String, String> {
 
     @Override
     protected void done() {
+        if (reindexed) ResipGraphicApp.getTheWindow().treePane.allTreeChanged();
         inOutDialog.okButton.setEnabled(true);
         inOutDialog.cancelButton.setEnabled(false);
         if (isCancelled()) doProgressLogWithoutInterruption(spl, GLOBAL, "resip: validation annulée", null);

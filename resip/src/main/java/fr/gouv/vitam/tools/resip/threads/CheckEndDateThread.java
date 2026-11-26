@@ -59,6 +59,7 @@ public class CheckEndDateThread extends SwingWorker<String, InOutDialog> {
     private final VerifyDateDialog verifyDateDialog;
     //run output
     private Throwable exitThrowable;
+    private boolean reindexed;
     // logger
     private SEDALibProgressLogger spl;
 
@@ -105,8 +106,9 @@ public class CheckEndDateThread extends SwingWorker<String, InOutDialog> {
 
             if (work == null) throw new ResipException("Pas de contenu à valider");
 
+            // the ids are renewed before the treatment, which may then fail
+            reindexed = work.getExportContext().isReindex();
             List<ArchiveUnit> searchArchiveUnitResult = AnalysisService.findEndDatesBeforeStartDates(work, spl);
-            if (work.getExportContext().isReindex()) ResipGraphicApp.mainWindow.treePane.allTreeChanged();
             boolean isError = !searchArchiveUnitResult.isEmpty();
             verifyDateDialog.setSearchArchiveUnitResult(searchArchiveUnitResult);
             if (isError) {
@@ -120,6 +122,7 @@ public class CheckEndDateThread extends SwingWorker<String, InOutDialog> {
 
     @Override
     protected void done() {
+        if (reindexed) ResipGraphicApp.mainWindow.treePane.allTreeChanged();
         if (isCancelled()) doProgressLogWithoutInterruption(spl, GLOBAL, "resip: validation annulée", null);
         else if (exitThrowable != null) doProgressLogWithoutInterruption(
             spl,

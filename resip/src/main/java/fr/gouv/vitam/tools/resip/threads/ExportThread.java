@@ -66,6 +66,7 @@ public class ExportThread extends SwingWorker<String, String> {
     //run output
     private String summary;
     private Throwable exitThrowable;
+    private boolean reindexed;
     // logger
     private SEDALibProgressLogger spl;
 
@@ -133,8 +134,9 @@ public class ExportThread extends SwingWorker<String, String> {
             spl.setDebugFlag(ResipGraphicApp.getTheApp().interfaceParameters.isDebugFlag());
 
             inOutDialog.extProgressTextArea.setText(getExportDescription(exportType, work));
+            // the ids are renewed before the treatment, which may then fail
+            reindexed = work.getExportContext().isReindex();
             summary = new ExportService(Preferences.getInstance()).export(work, exportType, spl);
-            if (work.getExportContext().isReindex()) ResipGraphicApp.mainWindow.treePane.allTreeChanged();
         } catch (Throwable e) {
             exitThrowable = e;
             return "KO";
@@ -144,6 +146,7 @@ public class ExportThread extends SwingWorker<String, String> {
 
     @Override
     protected void done() {
+        if (reindexed) ResipGraphicApp.mainWindow.treePane.allTreeChanged();
         inOutDialog.okButton.setEnabled(true);
         inOutDialog.cancelButton.setEnabled(false);
         if (isCancelled()) doProgressLogWithoutInterruption(
