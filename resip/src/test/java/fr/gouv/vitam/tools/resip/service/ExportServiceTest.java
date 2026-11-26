@@ -45,6 +45,7 @@ import fr.gouv.vitam.tools.resip.service.ExportService.ExportType;
 import fr.gouv.vitam.tools.sedalib.core.ArchiveUnit;
 import fr.gouv.vitam.tools.sedalib.metadata.management.Management;
 import fr.gouv.vitam.tools.sedalib.metadata.management.UpdateOperation;
+import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedaschema.SedaFlavor;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.apache.commons.io.FileUtils;
@@ -62,6 +63,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -225,5 +227,27 @@ class ExportServiceTest {
         assertThatThrownBy(() -> exportService.validate(work, null, SedaFlavor.OFFICIAL, null)).hasMessageContaining(
             "UpdateOperation"
         );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SedaVersion.class, names = { "V2_2", "V2_3" })
+    void shouldValidateAWorkWithoutVitamExtensionAgainstTheOfficialXsd(SedaVersion sedaVersion) throws Exception {
+        // Given
+        Work work = workIn(sedaVersion);
+
+        // When / Then
+        assertThatCode(() -> exportService.validate(work, null, SedaFlavor.OFFICIAL, null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldRejectInSeda21TheExtensionsReSipWritesAgainstTheOfficialXsd() throws Exception {
+        // Given a SEDA 2.1 work, where ReSIP writes metadata Vitam added to the 2.1
+        Work work = workIn(SedaVersion.V2_1);
+
+        // When / Then
+        assertThatThrownBy(() -> exportService.validate(work, null, SedaFlavor.OFFICIAL, null)).isInstanceOf(
+            SEDALibException.class
+        );
+        assertThatCode(() -> exportService.validate(work, null, SedaFlavor.VITAM, null)).doesNotThrowAnyException();
     }
 }
