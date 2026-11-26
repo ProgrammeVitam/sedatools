@@ -51,9 +51,15 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Properties;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -257,6 +263,13 @@ class ImportServiceTest {
         }
     }
 
+    private static void deleteDirectory(Path directory) throws IOException {
+        if (!Files.exists(directory)) return;
+        try (Stream<Path> paths = Files.walk(directory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
+        }
+    }
+
     @FunctionalInterface
     private interface ThrowingSupplier<T> {
         T get() throws Exception;
@@ -321,6 +334,8 @@ class ImportServiceTest {
             "../mailextractlib/src/test/resources/mbox/Sent.mbox",
             WORK_DIR
         );
+        // a previous run leaves its extraction, which the import would then find twice
+        deleteDirectory(Paths.get(WORK_DIR, "Sent.mbox-tmpdir"));
         // registered at the start of the application
         StoreExtractor.initDefaultExtractors(false);
         MailExtractProgressLogger mepl = new MailExtractProgressLogger(
