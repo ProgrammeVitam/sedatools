@@ -43,6 +43,7 @@ import fr.gouv.vitam.tools.resip.parameters.ExportContext;
 import fr.gouv.vitam.tools.resip.parameters.Preferences;
 import fr.gouv.vitam.tools.resip.service.ExportService.ExportType;
 import fr.gouv.vitam.tools.sedaschema.SedaVersion;
+import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -51,7 +52,10 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -146,5 +150,60 @@ class ExportServiceTest {
 
         // the filter is an export choice, not applied to the validation
         assertThat(work.getDataObjectPackage().getExportMetadataList()).isNull();
+    }
+
+    @Test
+    void shouldRenewTheIdsContinuouslyBeforeAnExportWhenAskedTo() throws Exception {
+        // given a work whose ids are no more in tree order, and an export context asking a reindexation
+        String outputDir = "target/tmpJunit/ExportServiceReindex";
+        FileUtils.deleteDirectory(new File(outputDir));
+        new File(outputDir).mkdirs();
+        Work work = workIn(SedaVersion.V2_1);
+        ContinuousIds.breakTreeOrder(work);
+        work.getExportContext().setReindex(true);
+        String manifestFile = outputDir + File.separator + "manifest.xml";
+        work.getExportContext().setOnDiskOutput(manifestFile);
+
+        // when
+        exportService.export(work, ExportType.SIP_MANIFEST, null);
+
+        // then the ids are renewed, and exported so
+        ContinuousIds.assertContinuous(work.getDataObjectPackage());
+        String manifest = Files.readString(Paths.get(manifestFile), StandardCharsets.UTF_8);
+        Matcher matcher = Pattern.compile("<ArchiveUnit id=\"(ID\\d+)\"").matcher(manifest);
+        List<String> exportedIds = new ArrayList<>();
+        while (matcher.find()) exportedIds.add(matcher.group(1));
+        assertThat(exportedIds).containsExactlyInAnyOrderElementsOf(
+            ContinuousIds.archiveUnitIdsInTreeOrder(work.getDataObjectPackage())
+        );
+    }
+
+    @Test
+    void shouldRenewTheIdsContinuouslyBeforeAValidationWhenAskedTo() throws Exception {
+        // given a work whose ids are no more in tree order, and an export context asking a reindexation
+        Work work = workIn(SedaVersion.V2_2);
+        ContinuousIds.breakTreeOrder(work);
+        work.getExportContext().setReindex(true);
+
+        // when
+        exportService.validate(work, null, null);
+
+        // then
+        ContinuousIds.assertContinuous(work.getDataObjectPackage());
+    }
+
+    @Test
+    void shouldKeepTheIdsBeforeAnExportWhenNotAskedTo() throws Exception {
+        // given a work whose ids are no more in tree order, and an export context asking no reindexation
+        Work work = workIn(SedaVersion.V2_1);
+        ContinuousIds.breakTreeOrder(work);
+        List<String> ids = ContinuousIds.archiveUnitIdsInTreeOrder(work.getDataObjectPackage());
+        work.getExportContext().setReindex(false);
+
+        // when
+        exportService.validate(work, null, null);
+
+        // then
+        assertThat(ContinuousIds.archiveUnitIdsInTreeOrder(work.getDataObjectPackage())).isEqualTo(ids);
     }
 }

@@ -189,6 +189,27 @@ class AnalysisServiceTest {
     }
 
     @Test
+    void shouldFindTheEndDatesBeforeTheStartDatesAfterRenewingTheIdsWhenAskedTo() throws Exception {
+        // given a work whose ids are no more in tree order, with a wrong ArchiveUnit, and an export
+        // context asking a reindexation
+        Work work = sampleWork();
+        ContinuousIds.breakTreeOrder(work);
+        ArchiveUnit wrong = ghostRoot(work).getChildrenAuList().getArchiveUnitList().get(0);
+        wrong.getContent().addNewMetadata("StartDate", "2020-01-02");
+        wrong.getContent().addNewMetadata("EndDate", "2020-01-01");
+        work.getExportContext().setReindex(true);
+
+        // when
+        List<ArchiveUnit> found = AnalysisService.findEndDatesBeforeStartDates(work, null);
+
+        // then the ids are renewed, the first ArchiveUnit in tree order having the first one
+        assertThat(found).containsExactly(wrong);
+        ContinuousIds.assertContinuous(work.getDataObjectPackage());
+        assertThat(wrong.getInDataObjectPackageId()).isEqualTo("ID10");
+        assertThat(work.getDataObjectPackage().getAuInDataObjectPackageIdMap()).containsEntry("ID10", wrong);
+    }
+
+    @Test
     void computesTheStatisticsByCategory() throws Exception {
         Work work = sampleWork();
         LinkedHashMap<String, List<String>> categories = new LinkedHashMap<>();
