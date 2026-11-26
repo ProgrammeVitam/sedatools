@@ -111,7 +111,12 @@ public class CheckProfileThread extends SwingWorker<String, String> {
 
             // the ids are renewed before the treatment, which may then fail
             reindexed = work.getExportContext().isReindex();
-            new ExportService(Preferences.getInstance()).validate(work, profileFileName, spl);
+            new ExportService(Preferences.getInstance()).validate(
+                work,
+                profileFileName,
+                ResipGraphicApp.getTheApp().treatmentParameters.getSedaFlavor(),
+                spl
+            );
         } catch (Throwable e) { //NOSONAR
             exitThrowable = e;
         }
