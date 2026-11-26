@@ -48,6 +48,7 @@ import fr.gouv.vitam.tools.sedalib.core.BinaryDataObject;
 import fr.gouv.vitam.tools.sedalib.metadata.SEDAMetadata;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.*;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
+import fr.gouv.vitam.tools.sedalib.utils.digest.DigestComputer;
 
 import javax.swing.*;
 import java.awt.*;
@@ -193,7 +194,7 @@ public class BinaryDataObjectEditor extends AbstractUnitaryDataObjectEditor {
             for (SEDAMetadata sm : FileMetadata.of(
                 editedOnDiskPath,
                 getSedaVersion(),
-                getBinaryDataObject().getDigestAlgorithm(),
+                editedDigestAlgorithm(),
                 translateTag(UNKNOWN)
             )) {
                 SEDAObjectEditor previous = getSEDAObjectEditor(sm.getXmlElementName());
@@ -213,7 +214,17 @@ public class BinaryDataObjectEditor extends AbstractUnitaryDataObjectEditor {
         }
     }
 
-    // recomputes only the digest, in the algorithm of the package; the value can then still be edited
+    // the algorithm of the edited digest when Java can compute it, as a sub-tree may have been recomputed
+    // in another one than the package, else the one of the package
+    private String editedDigestAlgorithm() {
+        SEDAObjectEditor editor = getSEDAObjectEditor("MessageDigest");
+        String algorithm = editor instanceof DigestTypeEditor ? ((DigestTypeEditor) editor).getEditedAlgorithm() : null;
+        return DigestComputer.isComputable(algorithm)
+            ? DigestComputer.canonicalName(algorithm)
+            : getBinaryDataObject().getDigestAlgorithm();
+    }
+
+    // recomputes only the digest, in the algorithm of the edited one or else of the package; the value can then still be edited
     // by hand, even to a wrong one, the anomalies being shown as warnings by the digest editor
     private void digestButton() {
         if ((editedOnDiskPath == null) || !Files.isRegularFile(editedOnDiskPath)) {
@@ -227,10 +238,7 @@ public class BinaryDataObjectEditor extends AbstractUnitaryDataObjectEditor {
             return;
         }
         try {
-            DigestType digest = FileMetadata.messageDigestOf(
-                editedOnDiskPath,
-                getBinaryDataObject().getDigestAlgorithm()
-            );
+            DigestType digest = FileMetadata.messageDigestOf(editedOnDiskPath, editedDigestAlgorithm());
             SEDAObjectEditor previous = getSEDAObjectEditor("MessageDigest");
             if (previous instanceof DigestTypeEditor) ((DigestTypeEditor) previous).setValue(
                     digest.getValue(),

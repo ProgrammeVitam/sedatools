@@ -254,6 +254,16 @@ public class DigestTypeEditor extends SEDAObjectEditor {
     }
 
     /**
+     * Gives the algorithm being edited, without changing the edited metadata.
+     *
+     * @return the edited algorithm, null if none
+     */
+    public String getEditedAlgorithm() {
+        String algorithm = attributeTextField.getText();
+        return (algorithm == null) || algorithm.trim().isEmpty() ? null : algorithm.trim();
+    }
+
+    /**
      * Set hash and algorithm value.
      *
      * @param hash      the hash
