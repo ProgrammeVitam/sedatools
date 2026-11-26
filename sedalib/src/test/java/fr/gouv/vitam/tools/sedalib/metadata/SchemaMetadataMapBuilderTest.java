@@ -3,9 +3,11 @@ package fr.gouv.vitam.tools.sedalib.metadata;
 import fr.gouv.vitam.tools.sedalib.core.BinaryDataObject;
 import fr.gouv.vitam.tools.sedalib.core.seda.SedaVersion;
 import fr.gouv.vitam.tools.sedalib.metadata.content.Content;
+import fr.gouv.vitam.tools.sedalib.metadata.content.SigningInformation;
 import fr.gouv.vitam.tools.sedalib.metadata.management.AppraisalRule;
 import fr.gouv.vitam.tools.sedalib.metadata.management.HoldRule;
 import fr.gouv.vitam.tools.sedalib.metadata.management.Management;
+import fr.gouv.vitam.tools.sedalib.metadata.namedtype.AnyXMLListType;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.ComplexListMetadataKind;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.RuleMetadataKind;
 import fr.gouv.vitam.tools.sedalib.metadata.namedtype.SchemaMetadataMapBuilder;
@@ -121,5 +123,15 @@ class SchemaMetadataMapBuilderTest {
         assertThat(SchemaMetadataMapBuilder.get(Content.class, null).keySet()).isEqualTo(
             SchemaMetadataMapBuilder.build(Content.class, SedaVersion.V2_1).keySet()
         );
+    }
+
+    @Test
+    void shouldReadTheExtendedSigningMetadataAsAListOfFreeElements() throws Exception {
+        Map<String, ComplexListMetadataKind> signing = SchemaMetadataMapBuilder.build(
+            SigningInformation.class,
+            SedaVersion.V2_3
+        );
+
+        assertThat(signing.get("Extended").getMetadataClass()).isEqualTo(AnyXMLListType.class);
     }
 }

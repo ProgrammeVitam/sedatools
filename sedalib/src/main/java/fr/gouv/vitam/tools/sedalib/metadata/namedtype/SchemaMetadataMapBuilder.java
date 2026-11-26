@@ -177,6 +177,8 @@ public final class SchemaMetadataMapBuilder {
             e.getKey()
         );
         CLASS_BY_XSD_TYPE.put("OpenType", AnyXMLListType.class);
+        // the Vitam extension of OpenType for the free signature metadata
+        CLASS_BY_XSD_TYPE.put("ExtendedType", AnyXMLListType.class);
         CLASS_BY_XSD_TYPE.put("AudioTechnicalMetadataType", AnyXMLListType.class);
         CLASS_BY_XSD_TYPE.put("DescriptiveTechnicalMetadataType", AnyXMLListType.class);
         CLASS_BY_XSD_TYPE.put("DocumentTechnicalMetadataType", AnyXMLListType.class);
