@@ -536,8 +536,16 @@ public class DataObjectPackage {
      *
      * @param childDataObjectPackage the child DataObjectPackage
      * @param targetAU               the target AU
+     * @throws IllegalArgumentException if the child DataObjectPackage is in another SEDA version
      */
     public void moveContentFromDataObjectPackage(DataObjectPackage childDataObjectPackage, ArchiveUnit targetAU) {
+        // the moved metadata are kept as they are, so in the version of their package
+        if (childDataObjectPackage.getSedaVersion() != getSedaVersion()) throw new IllegalArgumentException(
+            "Impossible de déplacer le contenu d'un paquet en SEDA " +
+            childDataObjectPackage.getSedaVersion() +
+            " dans un paquet en SEDA " +
+            getSedaVersion()
+        );
         childDataObjectPackage.setAllReferencesByObjects();
 
         for (Map.Entry<String, ArchiveUnit> pair : childDataObjectPackage.getAuInDataObjectPackageIdMap().entrySet()) {

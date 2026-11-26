@@ -131,6 +131,16 @@ public abstract class ComplexListType extends NamedTypeMetadata implements Compl
     }
 
     /**
+     * Tells if this metadata can be put in a metadata or a package of a SEDA version.
+     *
+     * @param sedaVersion the SEDA version
+     * @return true if it is of this version, or of none yet, as a json deserialized one
+     */
+    public boolean isOfVersion(SedaVersion sedaVersion) {
+        return (this.sedaVersion == null) || (this.sedaVersion == sedaVersion);
+    }
+
+    /**
      * Gives their SEDA version to json deserialized metadata, and to the ones they hold.
      *
      * @param metadataList the metadata

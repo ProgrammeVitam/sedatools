@@ -527,4 +527,16 @@ class ContentTest {
             "<DescriptionLanguage>fra</DescriptionLanguage>\n  <DescriptionLanguage>eng</DescriptionLanguage>"
         );
     }
+
+    @Test
+    void shouldRefuseAMetadataOfAnotherSedaVersion() throws SEDALibException {
+        // Given
+        Content content = new Content(SedaVersion.V2_1);
+        Event event = new Event(SedaVersion.V2_3, "id", "type", null, "OK");
+
+        // When / Then
+        assertThatThrownBy(() -> content.addMetadata(event))
+            .isInstanceOf(SEDALibException.class)
+            .hasMessageContaining("en SEDA 2.3");
+    }
 }

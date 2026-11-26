@@ -690,6 +690,16 @@ public interface ComplexListInterface {
      */
     default void addMetadata(SEDAMetadata metadata) throws SEDALibException {
         if (metadata == null) return;
+        if ((metadata instanceof ComplexListType) && !((ComplexListType) metadata).isOfVersion(getSedaVersion())) {
+            throw new SEDALibException(
+                "Impossible d'ajouter l'élément [" +
+                metadata.getXmlElementName() +
+                "] en SEDA " +
+                ((ComplexListType) metadata).getSedaVersion() +
+                " à un élément en SEDA " +
+                getSedaVersion()
+            );
+        }
 
         List<SEDAMetadata> metadataList = getMetadataList();
         boolean notExpandable = isNotExpandable();

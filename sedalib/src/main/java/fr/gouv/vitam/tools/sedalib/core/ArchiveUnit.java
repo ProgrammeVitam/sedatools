@@ -42,6 +42,7 @@ import fr.gouv.vitam.tools.sedalib.metadata.ArchiveUnitProfile;
 import fr.gouv.vitam.tools.sedalib.metadata.SEDAMetadata;
 import fr.gouv.vitam.tools.sedalib.metadata.content.Content;
 import fr.gouv.vitam.tools.sedalib.metadata.management.Management;
+import fr.gouv.vitam.tools.sedalib.metadata.namedtype.ComplexListType;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibProgressLogger;
 import fr.gouv.vitam.tools.sedalib.xml.SEDAXMLEventReader;
@@ -255,6 +256,7 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
      * @param management the management
      */
     public void setManagement(Management management) {
+        checkVersionOf(management);
         this.managementXmlData = null;
         this.management = management;
     }
@@ -341,8 +343,22 @@ public class ArchiveUnit extends DataObjectPackageIdElement {
      * @param content the content
      */
     public void setContent(Content content) {
+        checkVersionOf(content);
         this.contentXmlData = null;
         this.content = content;
+    }
+
+    // a metadata of another SEDA version than the package of the archive unit would be written in it as is
+    private void checkVersionOf(ComplexListType metadata) {
+        if ((metadata == null) || (getDataObjectPackage() == null)) return;
+        if (!metadata.isOfVersion(getDataObjectPackage().getSedaVersion())) throw new IllegalArgumentException(
+            "L'élément [" +
+            metadata.getXmlElementName() +
+            "] en SEDA " +
+            metadata.getSedaVersion() +
+            " ne peut être mis dans une ArchiveUnit en SEDA " +
+            getDataObjectPackage().getSedaVersion()
+        );
     }
 
     // Methods

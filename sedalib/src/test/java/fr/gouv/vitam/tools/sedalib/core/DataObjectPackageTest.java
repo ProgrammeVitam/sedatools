@@ -45,6 +45,7 @@ import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageDeserializer;
 import fr.gouv.vitam.tools.sedalib.core.json.DataObjectPackageSerializer;
 import fr.gouv.vitam.tools.sedalib.inout.importer.SIPToArchiveTransferImporter;
 import fr.gouv.vitam.tools.sedalib.utils.SEDALibException;
+import fr.gouv.vitam.tools.sedaschema.SedaVersion;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -591,5 +592,18 @@ class DataObjectPackageTest {
         ArchiveUnit au = si.getArchiveTransfer().getDataObjectPackage().getAuInDataObjectPackageIdMap().get("ID19");
         String sau = mapper.writeValueAsString(au);
         assertThat(sau).isEqualToNormalizingNewlines(testau);
+    }
+
+    @Test
+    void shouldRefuseToMoveTheContentOfAPackageInAnotherSedaVersion() throws Exception {
+        // Given
+        DataObjectPackage target = new DataObjectPackage(SedaVersion.V2_1);
+        ArchiveUnit targetAu = new ArchiveUnit(target);
+        DataObjectPackage moved = new DataObjectPackage(SedaVersion.V2_2);
+
+        // When / Then
+        assertThatThrownBy(() -> target.moveContentFromDataObjectPackage(moved, targetAu))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("SEDA 2.2");
     }
 }
