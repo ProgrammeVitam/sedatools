@@ -165,7 +165,7 @@ public final class DigestService {
     ) throws SEDALibException, InterruptedException {
         String usedAlgorithm = (algorithm == null) || algorithm.isBlank()
             ? dataObjectPackage.getDigestAlgorithm()
-            : algorithm.trim();
+            : DigestComputer.canonicalName(algorithm);
         if (!DigestComputer.isComputable(usedAlgorithm)) throw new SEDALibException(
             "Impossible de calculer des empreintes avec l'algorithme de hachage [" +
             usedAlgorithm +
@@ -185,8 +185,6 @@ public final class DigestService {
             (from == null ? "" : " sous l'ArchiveUnit " + from.getInDataObjectPackageId()),
             null
         );
-        if (from == null) dataObjectPackage.setDigestAlgorithm(usedAlgorithm);
-
         DigestResult result = new DigestResult(usedAlgorithm);
         int counter = 0;
         for (BinaryDataObject bdo : bdos) {
@@ -215,6 +213,8 @@ public final class DigestService {
             }
             doProgressLogIfStep(spl, OBJECTS, counter, "resip: " + counter + " objet(s) binaire(s) traité(s)");
         }
+        // only once all the digests are computed: a cancelled computation leaves the work algorithm as it was
+        if (from == null) dataObjectPackage.setDigestAlgorithm(usedAlgorithm);
         doProgressLog(spl, GLOBAL, "resip: " + result.getSummary(), null);
         return result;
     }

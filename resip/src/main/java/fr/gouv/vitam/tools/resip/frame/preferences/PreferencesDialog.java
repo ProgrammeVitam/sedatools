@@ -1613,7 +1613,7 @@ public class PreferencesDialog extends JDialog {
 
     private String getTypedDigestAlgorithm() {
         Object typed = digestAlgorithmComboBox.getEditor().getItem();
-        return typed == null ? null : typed.toString().trim();
+        return typed == null ? null : DigestComputer.canonicalName(typed.toString());
     }
 
     private void updateDigestAlgorithmWarning() {
@@ -1855,8 +1855,23 @@ public class PreferencesDialog extends JDialog {
             return false;
         }
         tp.setDupMax(tmp);
-        // never refused: a warning is shown, as an erroneous package may be built on purpose
-        tp.setDigestAlgorithm(getTypedDigestAlgorithm());
+        // an algorithm Vitam doesn't accept is only warned about, as an erroneous package may be built on
+        // purpose, but one Java can't compute would make every import fail
+        String digestAlgorithm = getTypedDigestAlgorithm();
+        if ((digestAlgorithm != null) && !digestAlgorithm.isEmpty() && !DigestComputer.isComputable(digestAlgorithm)) {
+            tabbedPane.setSelectedIndex(4);
+            UserInteractionDialog.getUserAnswer(
+                ResipGraphicApp.getTheWindow(),
+                "L'algorithme de hachage [" +
+                digestAlgorithm +
+                "] est inconnu de Java, les empreintes ne pourraient pas être calculées.",
+                "Information",
+                UserInteractionDialog.IMPORTANT_DIALOG,
+                null
+            );
+            return false;
+        }
+        tp.setDigestAlgorithm(digestAlgorithm);
 
         SedaVersion selectedVersion = sedaVersionSelector.getSelectedVersion();
 
