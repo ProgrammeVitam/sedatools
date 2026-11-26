@@ -37,6 +37,7 @@
  */
 package fr.gouv.vitam.tools.resip.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.gouv.vitam.tools.resip.data.Work;
 import fr.gouv.vitam.tools.resip.parameters.DIPImportContext;
 import fr.gouv.vitam.tools.resip.parameters.DiskImportContext;
@@ -116,7 +117,7 @@ class WorkDirServiceTest {
         SessionService.save(fromDisk, inTmpDir.toString());
         SessionService.save(fromDisk, notUsingTmpDir.toString());
 
-        assertThat(SessionService.readContent(usingTmpDir.toString()).onDiskPaths()).isNotEmpty();
+        assertThat(SessionService.readContent(usingTmpDir.toString()).binaryOnDiskPaths()).isNotEmpty();
         assertThat(WorkDirService.findSessionsUsingTmpDirs(workDir.toString())).containsExactlyInAnyOrder(
             usingTmpDir,
             inTmpDir
@@ -147,7 +148,7 @@ class WorkDirServiceTest {
         assertThat(info.getMissingBinaryCount()).isZero();
         assertThat(info.getUsedTmpDirs()).containsExactly(tmpDir);
 
-        String onDiskPath = SessionService.readContent(session.toString()).onDiskPaths().get(0);
+        String onDiskPath = SessionService.readContent(session.toString()).binaryOnDiskPaths().get(0);
         Files.delete(Path.of(onDiskPath));
 
         assertThat(WorkDirService.describeSessions(workDir.toString()).get(0).getMissingBinaryCount()).isEqualTo(1);
@@ -165,7 +166,7 @@ class WorkDirServiceTest {
         SessionService.save(fromDip, dip.toString());
         File sipTmpDir = workDir.resolve("TestSip.zip-tmpdir").toFile();
         File dipTmpDir = workDir.resolve("TestDIP.zip-tmpdir").toFile();
-        String sipFile = SessionService.readContent(sipA.toString()).onDiskPaths().get(0);
+        String sipFile = SessionService.readContent(sipA.toString()).binaryOnDiskPaths().get(0);
 
         // another session uses it
         assertThat(
@@ -300,5 +301,61 @@ class WorkDirServiceTest {
         // then
         assertThat(session).doesNotExist();
         assertThat(deletion.unreadableSessions()).isEmpty();
+    }
+
+    @Test
+    void shouldCountOnlyTheMissingBinariesButKeepTheTemporaryDirectoriesOfAllThePaths(@TempDir Path workDir)
+        throws Exception {
+        // given
+        Path binary = Files.createDirectories(workDir.resolve("Bdo.zip-tmpdir")).resolve("binary.txt");
+        Files.writeString(binary, "b");
+        Path auTmpDir = Files.createDirectories(workDir.resolve("Au.zip-tmpdir"));
+        String missingAuDir = auTmpDir.resolve("deleted-au-dir").toString();
+        String missingGroupDir = workDir.resolve("deleted-group-dir").toString();
+        Path session = workDir.resolve("session.zip");
+        SessionServiceTest.writeSession(
+            session,
+            "{\"dataObjectPackage\":{\"dataObjectGroupList\":[{\"binaryDataObjectList\":[{\"onDiskPath\":" +
+            json(binary.toString()) +
+            "}],\"onDiskPath\":" +
+            json(missingGroupDir) +
+            "}],\"ArchiveUnitList\":[{\"onDiskPath\":" +
+            json(missingAuDir) +
+            "}],\"ghostRootAu\":{\"onDiskPath\":null}},\"version\":\"V2_2\"}"
+        );
+        // another session using the temporary directory of the ArchiveUnit only
+        Path other = workDir.resolve("other.zip");
+        Files.writeString(auTmpDir.resolve("other-binary.txt"), "o");
+        SessionServiceTest.writeSession(
+            other,
+            "{\"dataObjectPackage\":{\"dataObjectGroupList\":[{\"binaryDataObjectList\":[{\"onDiskPath\":" +
+            json(auTmpDir.resolve("other-binary.txt").toString()) +
+            "}]}]},\"version\":\"V2_2\"}"
+        );
+
+        // when
+        SessionInfo info = WorkDirService.describeSessions(workDir.toString())
+            .stream()
+            .filter(i -> i.getFile().equals(session.toFile()))
+            .findFirst()
+            .orElseThrow();
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(other.toFile()),
+            true,
+            List.of(),
+            null
+        );
+
+        // then
+        assertThat(info.getError()).isNull();
+        assertThat(info.getMissingBinaryCount()).isZero();
+        assertThat(info.getUsedTmpDirs()).containsExactly(auTmpDir.toFile(), binary.getParent().toFile());
+        assertThat(deletion.deletedTmpDirs()).isEmpty();
+        assertThat(auTmpDir).isDirectory();
+    }
+
+    private static String json(String value) throws Exception {
+        return new ObjectMapper().writeValueAsString(value);
     }
 }

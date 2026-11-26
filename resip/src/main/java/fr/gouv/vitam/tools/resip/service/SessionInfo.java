@@ -76,15 +76,16 @@ public class SessionInfo {
     }
 
     /**
-     * @return the number of binary files of the session which can't be read
+     * @return the number of files of the BinaryDataObjects of the session which can't be read, the
+     * paths of its other elements, such as ArchiveUnits, not counted
      */
     public int getMissingBinaryCount() {
         return missingBinaryCount;
     }
 
     /**
-     * @return the temporary directories of the work directory the session is in or uses files of,
-     * existing or not
+     * @return the temporary directories of the work directory the session is in or holds paths in, the
+     * ones of its BinaryDataObjects and of its other elements such as ArchiveUnits, existing or not
      */
     public List<File> getUsedTmpDirs() {
         return usedTmpDirs;

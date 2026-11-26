@@ -177,18 +177,33 @@ public final class SessionService {
     private static final String ON_DISK_PATH = "onDiskPath";
     // the SEDA version of the work, a field of the root
     private static final String VERSION = "version";
+    // the json fields leading to the path of a BinaryDataObject file, arrays skipped (see DataObjectPackageSerializer)
+    private static final List<String> BINARY_DATA_OBJECT_PATH = List.of(
+        "dataObjectPackage",
+        "dataObjectGroupList",
+        "binaryDataObjectList",
+        ON_DISK_PATH
+    );
 
     /**
      * What the management of the sessions needs of a session file, read without loading it.
      *
-     * @param sedaVersion the SEDA version of the session, {@link #LEGACY_SEDA_VERSION} for an old one
-     * @param onDiskPaths the paths of the files the session uses
+     * @param sedaVersion       the SEDA version of the session, {@link #LEGACY_SEDA_VERSION} for an
+     *                          old one
+     * @param binaryOnDiskPaths the paths of the files of its BinaryDataObjects, the binaries it needs
+     * @param otherOnDiskPaths  the other paths it holds, such as the ones of the directories and
+     *                          files the ArchiveUnits and DataObjectGroups of a disk import come from
      */
-    public record SessionContent(SedaVersion sedaVersion, List<String> onDiskPaths) {}
+    public record SessionContent(
+        SedaVersion sedaVersion,
+        List<String> binaryOnDiskPaths,
+        List<String> otherOnDiskPaths
+    ) {}
 
     /**
      * Reads the SEDA version and the paths of the files a session uses, all the "onDiskPath" values
-     * of its json, in a single streaming pass which doesn't load the work, nor its json tree.
+     * of its json, the ones of the BinaryDataObjects apart, in a single streaming pass which doesn't
+     * load the work, nor its json tree.
      *
      * @param file the session file
      * @return the content
@@ -196,7 +211,8 @@ public final class SessionService {
      */
     public static SessionContent readContent(String file) throws ResipException {
         SedaVersion sedaVersion = null;
-        List<String> onDiskPaths = new ArrayList<>();
+        List<String> binaryOnDiskPaths = new ArrayList<>();
+        List<String> otherOnDiskPaths = new ArrayList<>();
         try (
             ZipInputStream zis = new ZipInputStream(new FileInputStream(file));
             JsonParser parser = new ObjectMapper().createParser(openJson(zis, file))
@@ -206,15 +222,23 @@ public final class SessionService {
                 // the name of a value in an array is null
                 if (token != JsonToken.VALUE_STRING) continue;
                 String name = parser.currentName();
-                if (ON_DISK_PATH.equals(name)) onDiskPaths.add(parser.getText());
-                else if (
+                if (ON_DISK_PATH.equals(name)) {
+                    if (fieldPath(parser.getParsingContext()).equals(BINARY_DATA_OBJECT_PATH)) binaryOnDiskPaths.add(
+                        parser.getText()
+                    );
+                    else otherOnDiskPaths.add(parser.getText());
+                } else if (
                     VERSION.equals(name) && fieldPath(parser.getParsingContext()).equals(List.of(VERSION))
                 ) sedaVersion = parser.readValueAs(SedaVersion.class);
             }
         } catch (IOException e) {
             throw unreadable(file, e);
         }
-        return new SessionContent(sedaVersion == null ? LEGACY_SEDA_VERSION : sedaVersion, onDiskPaths);
+        return new SessionContent(
+            sedaVersion == null ? LEGACY_SEDA_VERSION : sedaVersion,
+            binaryOnDiskPaths,
+            otherOnDiskPaths
+        );
     }
 
     // the names of the fields leading from the root of the json to the current value, arrays skipped

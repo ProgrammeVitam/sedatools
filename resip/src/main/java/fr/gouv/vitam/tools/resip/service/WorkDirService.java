@@ -128,7 +128,8 @@ public final class WorkDirService {
 
     /**
      * Finds the sessions of the work directory a cleaning breaks: the ones saved in a temporary
-     * directory, and the ones using files of a temporary directory, whose binaries would be lost.
+     * directory, and the ones holding paths in a temporary directory, mainly the ones of their
+     * binaries which would be lost.
      *
      * @param workDir the work directory
      * @return the sessions, the most recently modified first
@@ -160,11 +161,17 @@ public final class WorkDirService {
         try {
             SessionService.SessionContent content = SessionService.readContent(session.getPath());
             int missingBinaryCount = 0;
-            for (String onDiskPath : content.onDiskPaths()) {
+            for (String onDiskPath : content.binaryOnDiskPaths()) {
                 Path path = normalized(onDiskPath);
                 if ((path == null) || !Files.isReadable(path)) missingBinaryCount++;
                 addTmpDirOf(path, workDir, usedTmpDirs);
             }
+            // the other paths are not binaries, but their temporary directories are kept too
+            for (String onDiskPath : content.otherOnDiskPaths()) addTmpDirOf(
+                normalized(onDiskPath),
+                workDir,
+                usedTmpDirs
+            );
             return new SessionInfo(
                 session,
                 content.sedaVersion(),

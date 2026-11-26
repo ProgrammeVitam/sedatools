@@ -194,7 +194,8 @@ class SessionServiceTest {
     void shouldReadTheVersionAndAllTheOnDiskPathsOfASession(@TempDir Path dir) throws Exception {
         // given
         String file = dir.resolve("session.rsp").toString();
-        SessionService.save(sampleWork(SedaVersion.V2_2), file);
+        Work work = sampleWork(SedaVersion.V2_2);
+        SessionService.save(work, file);
         List<String> expectedPaths = new ArrayList<>();
         try (ZipInputStream zis = new ZipInputStream(new FileInputStream(file))) {
             zis.getNextEntry();
@@ -208,7 +209,14 @@ class SessionServiceTest {
 
         // then
         assertThat(content.sedaVersion()).isEqualTo(SedaVersion.V2_2);
-        assertThat(content.onDiskPaths()).isNotEmpty().containsExactlyElementsOf(expectedPaths);
+        List<String> allPaths = new ArrayList<>(content.binaryOnDiskPaths());
+        allPaths.addAll(content.otherOnDiskPaths());
+        assertThat(allPaths).isNotEmpty().containsExactlyInAnyOrderElementsOf(expectedPaths);
+        // a disk import gives a path to its ArchiveUnits and DataObjectGroups too
+        assertThat(content.binaryOnDiskPaths()).hasSize(
+            work.getDataObjectPackage().getBdoInDataObjectPackageIdMap().size()
+        );
+        assertThat(content.otherOnDiskPaths()).isNotEmpty();
     }
 
     @Test
@@ -222,7 +230,31 @@ class SessionServiceTest {
 
         // then
         assertThat(content.sedaVersion()).isEqualTo(SessionService.LEGACY_SEDA_VERSION);
-        assertThat(content.onDiskPaths()).containsExactly("/root");
+        assertThat(content.binaryOnDiskPaths()).isEmpty();
+        assertThat(content.otherOnDiskPaths()).containsExactly("/root");
+    }
+
+    @Test
+    void shouldTellTheOnDiskPathsOfTheBinaryDataObjectsFromTheOtherOnes(@TempDir Path dir) throws Exception {
+        // given
+        Path file = dir.resolve("session.rsp");
+        writeSession(
+            file,
+            "{\"exportContext\":{\"onDiskPath\":\"/context\",\"version\":\"other\"}," +
+            "\"dataObjectPackage\":{\"sedaVersion\":\"2.3\",\"dataObjectGroupList\":[" +
+            "{\"binaryDataObjectList\":[{\"metadataList\":[],\"onDiskPath\":\"/bdo1\"},{\"onDiskPath\":\"/bdo2\"}]," +
+            "\"physicalDataObjectList\":[{\"onDiskPath\":null}],\"onDiskPath\":\"/dog\"}]," +
+            "\"ArchiveUnitList\":[{\"onDiskPath\":\"/au\"}],\"ghostRootAu\":{\"onDiskPath\":\"/ghost\"}}," +
+            "\"version\":\"V2_3\"}"
+        );
+
+        // when
+        SessionService.SessionContent content = SessionService.readContent(file.toString());
+
+        // then
+        assertThat(content.sedaVersion()).isEqualTo(SedaVersion.V2_3);
+        assertThat(content.binaryOnDiskPaths()).containsExactly("/bdo1", "/bdo2");
+        assertThat(content.otherOnDiskPaths()).containsExactly("/context", "/dog", "/au", "/ghost");
     }
 
     @Test
