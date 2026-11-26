@@ -533,7 +533,9 @@ public class XmlEditDialog extends JDialog {
             String xmlDataString = IndentXMLTool.getInstance(IndentXMLTool.STANDARD_INDENT).indentString(
                 xmlTextArea.getText()
             );
+            // the edited archive unit gives its package, hence its SEDA version, without registering in it
             ArchiveUnit au = new ArchiveUnit();
+            au.setDataObjectPackage(((ArchiveUnit) xmlObject).getDataObjectPackage());
             au.fromSedaXmlFragments(xmlDataString);
             au.getContent();
             au.getManagement();
