@@ -355,6 +355,71 @@ class WorkDirServiceTest {
         assertThat(auTmpDir).isDirectory();
     }
 
+    // a session holding the given paths of binaries only
+    private static void writeSessionUsing(Path session, String... binaryPaths) throws Exception {
+        StringBuilder bdos = new StringBuilder();
+        for (String path : binaryPaths) {
+            if (!bdos.isEmpty()) bdos.append(',');
+            bdos.append("{\"onDiskPath\":").append(json(path)).append('}');
+        }
+        SessionServiceTest.writeSession(
+            session,
+            "{\"dataObjectPackage\":{\"dataObjectGroupList\":[{\"binaryDataObjectList\":[" +
+            bdos +
+            "]}]},\"version\":\"V2_2\"}"
+        );
+    }
+
+    @Test
+    void shouldKeepTheTemporaryDirectoryASessionIsSavedIn(@TempDir Path workDir) throws Exception {
+        // given
+        Path tmpDir = Files.createDirectories(workDir.resolve("Sip.zip-tmpdir"));
+        Path binary = Files.writeString(tmpDir.resolve("binary.txt"), "b");
+        // a session saved in the temporary directory, using no path
+        Path inside = tmpDir.resolve("inside.zip");
+        writeSessionUsing(inside);
+        Path other = workDir.resolve("other.zip");
+        writeSessionUsing(other, binary.toString());
+
+        // when
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(other.toFile()),
+            true,
+            List.of(),
+            null
+        );
+
+        // then
+        assertThat(other).doesNotExist();
+        assertThat(deletion.deletedTmpDirs()).isEmpty();
+        assertThat(inside).exists();
+        assertThat(binary).exists();
+    }
+
+    @Test
+    void shouldKeepTheTemporaryDirectoryWhichIsItselfAPathInUse(@TempDir Path workDir) throws Exception {
+        // given
+        Path tmpDir = Files.createDirectories(workDir.resolve("Sip.zip-tmpdir"));
+        Path binary = Files.writeString(tmpDir.resolve("binary.txt"), "b");
+        Path session = workDir.resolve("session.zip");
+        writeSessionUsing(session, binary.toString());
+
+        // when the opened work is a reimport of the temporary directory, whose root is in use
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(session.toFile()),
+            true,
+            List.of(tmpDir.toString()),
+            null
+        );
+
+        // then
+        assertThat(session).doesNotExist();
+        assertThat(deletion.deletedTmpDirs()).isEmpty();
+        assertThat(binary).exists();
+    }
+
     private static String json(String value) throws Exception {
         return new ObjectMapper().writeValueAsString(value);
     }
