@@ -47,7 +47,9 @@ import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import java.awt.*;
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
@@ -218,7 +220,7 @@ public class SessionsDialog extends JDialog {
     private void buttonDelete() {
         List<File> sessions = selectedSessions();
         if (sessions.isEmpty()) return;
-        if ((openedSession != null) && sessions.stream().anyMatch(s -> s.getAbsoluteFile().equals(openedSession))) {
+        if ((openedSession != null) && sessions.stream().anyMatch(this::isOpenedSession)) {
             UserInteractionDialog.getUserAnswer(
                 owner,
                 "La session [" + openedSession + "] est celle du travail ouvert,\nfermez-le avant de la supprimer.",
@@ -274,6 +276,16 @@ public class SessionsDialog extends JDialog {
     }
 
     // the sessions, one per row
+    // the opened session path is canonical while the listed ones are not: a link in the work directory path must not hide it
+    private boolean isOpenedSession(File file) {
+        if (openedSession == null) return false;
+        try {
+            return Files.isSameFile(file.toPath(), openedSession.toPath());
+        } catch (IOException e) {
+            return file.getAbsoluteFile().equals(openedSession);
+        }
+    }
+
     private class SessionsTableModel extends AbstractTableModel {
 
         private final SimpleDateFormat dateFormat = new SimpleDateFormat("dd/MM/yyyy HH:mm");
@@ -309,7 +321,7 @@ public class SessionsDialog extends JDialog {
             switch (column) {
                 case 0:
                     String name = relativeToWorkDir(info.getFile());
-                    return info.getFile().getAbsoluteFile().equals(openedSession) ? name + " (ouverte)" : name;
+                    return isOpenedSession(info.getFile()) ? name + " (ouverte)" : name;
                 case 1:
                     return dateFormat.format(new Date(info.getFile().lastModified()));
                 case 2:

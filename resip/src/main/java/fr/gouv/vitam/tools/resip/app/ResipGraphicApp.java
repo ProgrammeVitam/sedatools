@@ -853,6 +853,17 @@ public class ResipGraphicApp implements ActionListener, Runnable {
     // MenuItem ManageSessions
 
     private void manageSessions() {
+        // an import or an addition may be writing in a temporary directory the dialog could delete
+        if (importThreadRunning || addThreadRunning) {
+            UserInteractionDialog.getUserAnswer(
+                mainWindow,
+                "Un import ou un ajout est en cours, vous devez l'annuler ou attendre la fin avant de gérer les sessions.",
+                "Information",
+                UserInteractionDialog.IMPORTANT_DIALOG,
+                null
+            );
+            return;
+        }
         List<String> pathsInUse = new ArrayList<>();
         if (currentWork != null) for (BinaryDataObject bdo : currentWork
             .getDataObjectPackage()
@@ -1031,9 +1042,9 @@ public class ResipGraphicApp implements ActionListener, Runnable {
         String onDiskInput = currentWork.getCreationContext() == null
             ? null
             : currentWork.getCreationContext().getOnDiskInput();
-        String name = onDiskInput == null
-            ? "session"
-            : Paths.get(onDiskInput).getFileName().toString().replaceFirst("-tmpdir$", "");
+        // a disk root, as E:\ or /, has no file name
+        Path inputName = onDiskInput == null ? null : Paths.get(onDiskInput).getFileName();
+        String name = inputName == null ? "session" : inputName.toString().replaceFirst("-tmpdir$", "");
         return new File(new CreationContext(Preferences.getInstance()).getWorkDir(), name + "-session.zip");
     }
 
