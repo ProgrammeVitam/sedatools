@@ -459,6 +459,93 @@ class WorkDirServiceTest {
         assertThat(readableInfo.getUsedTmpDirs()).containsExactly(tmpDir.toFile());
     }
 
+    @Test
+    void shouldIgnoreThePathsOutOfTheWorkDirectory(@TempDir Path root) throws Exception {
+        // given
+        Path workDir = Files.createDirectories(root.resolve("work"));
+        // a temporary directory named as one of the work directory, but out of it
+        Path outside = Files.writeString(
+            Files.createDirectories(root.resolve("Sip.zip-tmpdir")).resolve("binary.txt"),
+            "o"
+        );
+        // a sibling directory whose path starts with the one of the work directory
+        Path sibling = Files.writeString(
+            Files.createDirectories(root.resolve("work-tmpdir")).resolve("binary.txt"),
+            "s"
+        );
+        // goes out of the work directory through one of its temporary directories
+        String escaping =
+            workDir +
+            File.separator +
+            "Sip.zip-tmpdir" +
+            File.separator +
+            ".." +
+            File.separator +
+            ".." +
+            File.separator +
+            "Sip.zip-tmpdir" +
+            File.separator +
+            "binary.txt";
+        Path session = workDir.resolve("session.zip");
+        writeSessionUsing(session, escaping, outside.toString(), sibling.toString());
+
+        // when
+        SessionInfo info = WorkDirService.describeSessions(workDir.toString()).get(0);
+        List<File> breaking = WorkDirService.findSessionsUsingTmpDirs(workDir.toString());
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(session.toFile()),
+            true,
+            List.of(),
+            null
+        );
+
+        // then
+        assertThat(info.getMissingBinaryCount()).isZero();
+        assertThat(info.getUsedTmpDirs()).isEmpty();
+        assertThat(breaking).isEmpty();
+        assertThat(session).doesNotExist();
+        assertThat(deletion.deletedTmpDirs()).isEmpty();
+        assertThat(outside).exists();
+        assertThat(sibling).exists();
+    }
+
+    @Test
+    void shouldNotKeepATemporaryDirectoryForAPathInUseOutOfTheWorkDirectory(@TempDir Path root) throws Exception {
+        // given
+        Path workDir = Files.createDirectories(root.resolve("work"));
+        Path tmpDir = Files.createDirectories(workDir.resolve("Sip.zip-tmpdir"));
+        Path session = workDir.resolve("session.zip");
+        writeSessionUsing(session, Files.writeString(tmpDir.resolve("binary.txt"), "b").toString());
+        // paths in use out of the work directory, in a temporary directory of the same name
+        Path outside = root.resolve("Sip.zip-tmpdir").resolve("binary.txt");
+        String escaping =
+            workDir +
+            File.separator +
+            "Sip.zip-tmpdir" +
+            File.separator +
+            ".." +
+            File.separator +
+            ".." +
+            File.separator +
+            "Sip.zip-tmpdir" +
+            File.separator +
+            "binary.txt";
+
+        // when
+        WorkDirService.SessionsDeletion deletion = WorkDirService.deleteSessions(
+            workDir.toString(),
+            List.of(session.toFile()),
+            true,
+            List.of(outside.toString(), escaping),
+            null
+        );
+
+        // then
+        assertThat(deletion.deletedTmpDirs()).containsExactly(tmpDir.toFile());
+        assertThat(tmpDir).doesNotExist();
+    }
+
     private static String json(String value) throws Exception {
         return new ObjectMapper().writeValueAsString(value);
     }
